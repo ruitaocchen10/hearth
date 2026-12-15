@@ -6,6 +6,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
@@ -13,6 +14,8 @@ use std::thread;
 pub struct Runs {
     children: Arc<Mutex<HashMap<String, Child>>>,
     stopped: Arc<Mutex<HashSet<String>>>,
+    /// Runs on a local model, which Hearth drives itself: Stop sets the flag.
+    local: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>,
 }
 
 pub struct Request {
@@ -162,7 +165,28 @@ impl Runs {
         Ok(())
     }
 
+    /// Runs a task on a local model through Ollama, on its own thread.
+    pub fn start_local<F>(&self, run_id: String, req: crate::local::Request, emit: F)
+    where
+        F: Fn(TaskEvent) + Send + Sync + 'static,
+    {
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.local
+            .lock()
+            .unwrap()
+            .insert(run_id.clone(), cancel.clone());
+        let runs = self.clone();
+        thread::spawn(move || {
+            crate::local::run(req, &cancel, &emit);
+            runs.local.lock().unwrap().remove(&run_id);
+        });
+    }
+
     pub fn stop(&self, run_id: &str) {
+        if let Some(cancel) = self.local.lock().unwrap().get(run_id) {
+            cancel.store(true, Ordering::Relaxed);
+            return;
+        }
         if let Some(child) = self.children.lock().unwrap().get_mut(run_id) {
             self.stopped.lock().unwrap().insert(run_id.to_string());
             let group = format!("-{}", child.id());

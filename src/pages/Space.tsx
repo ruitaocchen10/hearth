@@ -21,6 +21,7 @@ const AGENT_CHOICES: { id: AgentId | "auto"; label: string }[] = [
   { id: "claude", label: AGENT_NAMES.claude },
   { id: "codex", label: AGENT_NAMES.codex },
   { id: "muse", label: AGENT_NAMES.muse },
+  { id: "local", label: AGENT_NAMES.local },
 ];
 
 export function SpacePage({ space, conversations, onChange, onDeleted, onNewTask, onOpenTask }: Props) {

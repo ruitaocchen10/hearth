@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, modelsApi, spacesApi, tasksApi, type AgentStatus, type ModelCatalog, type Space } from "./api";
+import { api, localApi, localCatalog, modelsApi, spacesApi, tasksApi, type AgentStatus, type ModelCatalog, type Space } from "./api";
 import { useConversations } from "./conversations";
 import { Sidebar, type Page } from "./components/Sidebar";
 import { MemoryPage } from "./pages/Memory";
@@ -23,7 +23,15 @@ export default function App() {
   useEffect(() => {
     api.agentStatus().then(setAgents).catch(() => setAgents([]));
     tasksApi.defaultWorkspace().then(setDefaultCwd).catch(() => {});
-    modelsApi.list().then(setCatalog).catch(() => setCatalog({ claude: [], codex: [] }));
+    // Hosted models and the ones downloaded to Ollama load separately; either can arrive first.
+    modelsApi
+      .list()
+      .then((c) => setCatalog((now) => ({ ...c, local: now?.local ?? [] })))
+      .catch(() => setCatalog((now) => ({ claude: [], codex: [], local: now?.local ?? [] })));
+    localApi
+      .status()
+      .then((s) => setCatalog((now) => ({ claude: now?.claude ?? [], codex: now?.codex ?? [], local: localCatalog(s) })))
+      .catch(() => {});
     spacesApi.list().then(setSpaces).catch(() => {});
   }, []);
 

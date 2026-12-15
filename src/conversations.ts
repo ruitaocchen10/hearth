@@ -34,7 +34,12 @@ export type Conversation = {
   sessions: Record<string, string>;
 };
 
-export const AGENT_NAMES: Record<AgentId, string> = { claude: "Claude Code", codex: "Codex", muse: "Muse Code" };
+export const AGENT_NAMES: Record<AgentId, string> = {
+  claude: "Claude Code",
+  codex: "Codex",
+  muse: "Muse Code",
+  local: "Local model",
+};
 
 const id = () => crypto.randomUUID();
 
@@ -43,6 +48,21 @@ const sessionKey = (t: Target) => `${t.agent}|${t.model ?? ""}`;
 
 const CODE_WORDS =
   /\b(code|coding|bug|fix|refactor|function|class|repo|repository|test|tests|compile|build|stack ?trace|implement|typescript|javascript|python|rust|swift|sql|script|regex|api|endpoint|commit|diff|lint)\b/i;
+
+/** The conversation before `turn`, for a local model, which keeps no session of its own.
+ *  Each earlier turn gives its prompt and the answer it got: from the same model if it
+ *  answered, else from whichever agent did, so a switch to a local model keeps the thread. */
+export function historyFor(conv: Conversation, turn: Turn, target: Target): { role: "user" | "assistant"; content: string }[] {
+  const out: { role: "user" | "assistant"; content: string }[] = [];
+  for (const t of conv.turns) {
+    if (t.id === turn.id) break;
+    const answered = t.runs.filter((r) => r.status === "done" && r.text);
+    const answer = answered.find((r) => r.agent === target.agent && r.model === target.model) ?? answered[0];
+    out.push({ role: "user", content: t.prompt });
+    if (answer) out.push({ role: "assistant", content: answer.text });
+  }
+  return out;
+}
 
 /** Auto: coding to Codex, everything else to Claude Code, falling back to whichever is installed. */
 export function chooseAuto(prompt: string, agents: AgentStatus[]): { agent: AgentId; why: string } {
@@ -174,6 +194,7 @@ export function useConversations() {
           {
             runId: run.id, agent: target.agent, prompt: turn.prompt, cwd: conv.cwd, allowEdits: conv.allowEdits,
             resume: conv.sessions[key] ?? null, model: target.model, effort: target.effort, spaceId: conv.spaceId,
+            history: target.agent === "local" ? historyFor(ref.current.find((c) => c.id === conv.id) ?? conv, turn, target) : null,
           },
           (e) => {
             if (e.event === "session") {

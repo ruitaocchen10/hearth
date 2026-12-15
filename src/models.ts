@@ -9,6 +9,7 @@ const DEFAULT_PREFS: Prefs = {
   claude: { model: null, effort: null },
   codex: { model: null, effort: null },
   muse: { model: null, effort: null },
+  local: { model: null, effort: null },
 };
 
 const DEFAULT_COMPARE: [Target, Target] = [
@@ -21,6 +22,7 @@ export const GENERIC_EFFORTS: Record<AgentId, string[]> = {
   claude: ["low", "medium", "high", "xhigh", "max"],
   codex: ["low", "medium", "high", "xhigh", "max"],
   muse: [],
+  local: [],
 };
 
 export const EFFORT_LABELS: Record<string, string> = {
@@ -58,7 +60,10 @@ export const saveCompare = (c: [Target, Target]) => localStorage.setItem("hearth
 
 export function modelsFor(catalog: ModelCatalog | null, agent: AgentId): Model[] {
   if (!catalog) return [];
-  return agent === "claude" ? catalog.claude : agent === "codex" ? catalog.codex : [];
+  if (agent === "claude") return catalog.claude;
+  if (agent === "codex") return catalog.codex;
+  if (agent === "local") return catalog.local ?? [];
+  return [];
 }
 
 export function modelLabel(catalog: ModelCatalog | null, agent: AgentId, model: string | null): string | null {

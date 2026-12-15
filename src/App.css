@@ -177,6 +177,7 @@ code { font-family: var(--mono); font-size: 0.88em; background: rgba(135, 131, 1
 .avatar--claude { background: #f5e0e9; color: #4c2337; }
 .avatar--codex { background: var(--tag-green-bg); color: var(--tag-green); }
 .avatar--muse { background: var(--tag-blue-bg); color: var(--tag-blue); }
+.avatar--local { background: #ece6da; color: #4a3f2c; }
 
 .tools { align-self: flex-start; font-size: 13px; color: var(--sidebar-text); background: var(--bg-sidebar); border-radius: var(--radius); padding: 6px 10px; max-width: 100%; }
 .tools summary { cursor: pointer; }
@@ -237,7 +238,7 @@ code { font-family: var(--mono); font-size: 0.88em; background: rgba(135, 131, 1
 .model-row { display: flex; align-items: center; gap: 6px; }
 .model-row__agent { flex: 0 0 86px; font-size: 13px; color: var(--text-muted); padding-left: 6px; }
 .model-row select, .model-row input { font: inherit; font-size: 13px; color: var(--text); min-height: 30px; min-width: 0; flex: 1; padding: 0 6px; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--bg); }
-.model-row select:last-child { flex: 0 0 112px; }
+.model-row .model-row__effort { flex: 0 0 112px; }
 
 /* Spaces */
 .nav--quiet { color: var(--text-faint); }

@@ -47,7 +47,7 @@ pub enum MemoryMode {
 pub struct Space {
     pub id: String,
     pub name: String,
-    /// "auto", "claude", "codex" or "muse". None means Auto.
+    /// "auto", "claude", "codex", "muse" or "local". None means Auto.
     #[serde(default)]
     pub default_agent: Option<String>,
     /// Ids of the connectors this space's tasks may use. None until switched on.
