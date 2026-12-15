@@ -58,3 +58,20 @@ export const tasksApi = {
   },
   stop: (runId: string) => invoke<void>("stop_task", { runId }),
 };
+
+export type Connector = {
+  id: string;
+  name: string;
+  url: string;
+  agents: Partial<Record<AgentId, boolean>>;
+  signedIn: boolean;
+  error: string | null;
+};
+
+export const connectorsApi = {
+  list: () => invoke<Connector[]>("list_connectors"),
+  add: (name: string, url: string) => invoke<Omit<Connector, "signedIn" | "error">>("add_connector", { name, url }),
+  signIn: (id: string) => invoke<void>("sign_in_connector", { id }),
+  setAgent: (id: string, agent: AgentId, on: boolean) => invoke<void>("set_connector_agent", { id, agent, on }),
+  remove: (id: string) => invoke<void>("remove_connector", { id }),
+};

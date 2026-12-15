@@ -4,7 +4,7 @@ import { useConversations } from "./conversations";
 import { Sidebar, type Page } from "./components/Sidebar";
 import { MemoryPage } from "./pages/Memory";
 import { TaskPage } from "./pages/Task";
-import { ComingSoon } from "./pages/ComingSoon";
+import { ConnectorsPage } from "./pages/Connectors";
 import "./App.css";
 
 export default function App() {
@@ -55,7 +55,7 @@ export default function App() {
         />
       )}
       {page === "memory" && <MemoryPage agents={agents} />}
-      {page === "connectors" && <ComingSoon title="Connectors">Shared connectors come next.</ComingSoon>}
+      {page === "connectors" && <ConnectorsPage agents={agents ?? []} />}
     </div>
   );
 }

@@ -1,4 +1,5 @@
 mod agents;
+mod connectors;
 mod memory;
 mod runner;
 mod tasks;
@@ -98,6 +99,36 @@ fn run_task(
     })
 }
 
+/// Connector work runs off the main thread: it waits on the network and the browser.
+async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(f).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn list_connectors() -> Result<Vec<connectors::ConnectorView>, String> {
+    blocking(connectors::list).await
+}
+
+#[tauri::command]
+async fn add_connector(name: String, url: String) -> Result<connectors::Connector, String> {
+    blocking(move || connectors::add(&name, &url)).await
+}
+
+#[tauri::command]
+async fn sign_in_connector(id: String) -> Result<(), String> {
+    blocking(move || connectors::sign_in(&id)).await
+}
+
+#[tauri::command]
+async fn set_connector_agent(id: String, agent: String, on: bool) -> Result<(), String> {
+    blocking(move || connectors::set_agent(&id, &agent, on)).await
+}
+
+#[tauri::command]
+async fn remove_connector(id: String) -> Result<(), String> {
+    blocking(move || connectors::remove(&id)).await
+}
+
 #[tauri::command]
 fn stop_task(runs: tauri::State<runner::Runs>, run_id: String) {
     runs.stop(&run_id);
@@ -118,7 +149,12 @@ pub fn run() {
             agent_status,
             default_workspace,
             run_task,
-            stop_task
+            stop_task,
+            list_connectors,
+            add_connector,
+            sign_in_connector,
+            set_connector_agent,
+            remove_connector
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
