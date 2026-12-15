@@ -1,7 +1,7 @@
-import type { AgentStatus } from "../api";
+import type { AgentStatus, Space } from "../api";
 import { Icon } from "./Icon";
 
-export type Page = "task" | "memory" | "connectors";
+export type Page = "task" | "memory" | "connectors" | "space";
 
 type Props = {
   page: Page;
@@ -11,9 +11,13 @@ type Props = {
   activeId: string | null;
   onOpen: (id: string) => void;
   onNewTask: () => void;
+  spaces: Space[];
+  activeSpaceId: string | null;
+  onOpenSpace: (id: string) => void;
+  onNewSpace: () => void;
 };
 
-export function Sidebar({ page, onNavigate, agents, recents, activeId, onOpen, onNewTask }: Props) {
+export function Sidebar({ page, onNavigate, agents, recents, activeId, onOpen, onNewTask, spaces, activeSpaceId, onOpenSpace, onNewSpace }: Props) {
   const item = (id: Page, label: string, icon: Parameters<typeof Icon>[0]["name"]) => (
     <button className={`nav${page === id ? " nav--active" : ""}`} aria-current={page === id ? "page" : undefined} onClick={() => onNavigate(id)}>
       <Icon name={icon} />
@@ -33,6 +37,21 @@ export function Sidebar({ page, onNavigate, agents, recents, activeId, onOpen, o
       </button>
       {item("memory", "Memory", "doc")}
       {item("connectors", "Connectors", "plug")}
+
+      <div className="sidebar__label">Spaces</div>
+      {spaces.map((s) => {
+        const active = page === "space" && activeSpaceId === s.id;
+        return (
+          <button key={s.id} className={`nav${active ? " nav--active" : ""}`} aria-current={active ? "page" : undefined} onClick={() => onOpenSpace(s.id)} title={s.name}>
+            <Icon name="box" />
+            <span className="nav__text">{s.name}</span>
+          </button>
+        );
+      })}
+      <button className="nav nav--quiet" onClick={onNewSpace}>
+        <Icon name="plus" />
+        New space
+      </button>
 
       <div className="sidebar__label">Recents</div>
       {recents.length === 0 && <div className="sidebar__empty">Tasks you run will show up here.</div>}

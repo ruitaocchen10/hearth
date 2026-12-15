@@ -1,6 +1,6 @@
 # Spaces
 
-Status: draft for discussion, nothing built yet.
+Status: first version built (see "First version"). Scheduled jobs and add-ons are next.
 
 ## What a space is
 
@@ -14,7 +14,7 @@ Spaces aren't built for any one use. A social media space, a workout space, a jo
 |---|---|---|
 | **Name and icon** | How it shows up in the sidebar. | `space.json` |
 | **Instructions** | How agents should work in this space: goals, tone, rules, what to ask before doing. You write and own them. | `instructions.md` |
-| **Memory** | What the space has learned: decisions, facts, what worked. Agents can add to it, and you can edit or remove anything. | `memory.md` |
+| **Memory** | What the space has learned: decisions, facts, what worked. By default agents add to it themselves; a space can switch to "agents suggest, you add". You can edit or remove anything. | `files/MEMORY.md` |
 | **Files** | Reference material and work in progress. It's also the folder tasks run in. | `files/` |
 | **Connectors** | Which of your signed-in connectors this space can use. A space gets none until you turn them on. | `space.json` |
 | **Default agent** | Which agent and model the space's tasks use unless you pick another (Claude Code, Codex, Muse or Auto). | `space.json` |
@@ -27,10 +27,12 @@ Your personal memory (`~/Hearth/memory.md`) still applies everywhere. A space ad
 
 ```
 ~/Hearth/spaces/<space-id>/
-  space.json        name, icon, connectors, default agent, jobs, add-ons
+  space.json        name, connectors, default agent, memory mode (later: jobs, add-ons)
   instructions.md
-  memory.md
   files/            tasks run here
+    MEMORY.md       the space's memory, in the folder so agents can update it
+    CLAUDE.md       Hearth writes the instructions into a marked block here
+    AGENTS.md       and here; your own text outside the block is kept
   history/          one file per task
 ```
 
@@ -38,7 +40,8 @@ Everything is plain files you can open, back up or put in git.
 
 ## How it fits what Hearth does today
 
-- **Instructions and memory reach the agents through files they already read.** A task in a space runs with `files/` as its folder. Before it starts, Hearth writes the space's instructions and memory into `files/CLAUDE.md` and `files/AGENTS.md`, inside the same marked block used for personal memory today (`<!-- hearth:... -->`). Claude Code and Codex read those as project instructions on their own, on top of your global files, so agents need no special handling and nothing global changes.
+- **Instructions and memory reach the agents through files they already read.** A task in a space runs with `files/` as its folder. Before it starts, Hearth writes the space's instructions, and how to use its memory, into `files/CLAUDE.md` and `files/AGENTS.md` inside a marked block (`<!-- hearth:space:start -->`). Claude Code and Codex read those as project instructions on their own, on top of your global files, so agents need no special handling and nothing global changes.
+- **Memory is a file in the space's folder.** The block tells agents to read `MEMORY.md` and, in the default mode, to add short bullets to it. An agent can only write it when the task has "Can edit files" on. In suggest mode, agents end their answer with "Memory suggestions" and leave the file alone.
 - **Connectors stay signed in once.** A space only decides which ones its tasks may use. Today `entries_for(agent)` picks the connectors switched on for an agent. In a space that becomes: switched on for the agent *and* allowed in the space. Claude Code's run already allows tools by name (`--allowedTools`). Codex and Muse need checking (see Open questions).
 - **Tasks keep working as they do now.** "New task" outside any space works as today. Inside a space it uses the space's folder, agent and connectors.
 - **History.** Spaces need saved history, which is already the first item under "Next" in the README. Build it for all tasks, store it per space, and keep tasks run outside any space in `~/Hearth/history/`.
@@ -64,18 +67,18 @@ An add-on is a piece of interface plus, where it needs one, a convention for fil
 
 A workout space would use the same core with different contents: a training plan in the instructions, logs in `files/`, a weekly review job, and the dashboard add-on.
 
-## First version
+## First version (built)
 
-1. Create, rename and delete spaces. Spaces get their own sidebar section above Recents.
-2. Instructions and memory editors, reusing the Memory page.
+1. Create, rename and delete spaces, in their own sidebar section above Recents. Deleting moves the space to `~/Hearth/trash/`.
+2. A space page with its settings (default agent, connectors, memory mode), its tasks, and editors for instructions and memory that save as you type.
 3. Tasks run inside a space, with its folder, default agent and connectors.
-4. Saved history per space.
+4. Saved history for every task: in the space's `history/`, or `~/Hearth/history/` for tasks outside a space. A task that was running when Hearth closed shows as stopped.
 
-Scheduled jobs and add-ons come after this works.
+## Scheduled jobs (next)
+
+Jobs run on the Mac, through Hearth. If a job was due while the Mac was asleep or Hearth was closed, it runs once when Hearth next opens (catch-up), not once for every missed time. A per-job setting for how late is too late (skip a daily 8am draft that's already a day old) is worth adding with it.
 
 ## Open questions
 
 1. **Limiting connectors per space for Codex and Muse.** Hearth registers connectors with each agent globally (`mcp add`). Claude Code can be held to a set per run. Codex and Muse may need a per-run config override instead, which needs checking against each CLI.
-2. **Where scheduled jobs run.** Hearth is a desktop app, so a job only runs while the Mac is awake and Hearth is open, unless Hearth registers jobs with launchd. Is missing a run while the laptop is closed acceptable, or should missed runs catch up when Hearth opens?
-3. **Who may write to a space's memory.** Agents append and you review, or agents suggest and you accept?
-4. **Running one space with several agents.** Is one default agent per space enough, or should a job be able to name its own?
+2. **Running one space with several agents.** Is one default agent per space enough, or should a job be able to name its own?

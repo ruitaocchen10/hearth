@@ -31,6 +31,10 @@ pub fn home_dir() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("/"))
 }
 
+/// Tests that point HEARTH_HOME somewhere else hold this, since the variable is process-wide.
+#[cfg(test)]
+pub static TEST_HOME_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 pub fn memory_path() -> PathBuf {
     hearth_home().join("memory.md")
 }
@@ -67,15 +71,24 @@ pub enum BlockError {
 /// Puts `memory` into `existing` inside the Hearth block: replaces the block
 /// if it is there, otherwise appends one. Everything outside the block is kept.
 pub fn apply_block(existing: &str, memory: &str) -> Result<String, BlockError> {
-    let block = format!(
-        "{BLOCK_START}\n{BLOCK_NOTE}\n\n{}\n{BLOCK_END}",
-        memory.trim()
-    );
-    let start = existing.find(BLOCK_START);
-    let end = existing.find(BLOCK_END);
+    apply_marked(existing, memory, BLOCK_START, BLOCK_END, BLOCK_NOTE)
+}
+
+/// Puts `content` into `existing` between `start_marker` and `end_marker`, the
+/// same way `apply_block` does for memory. Spaces use their own markers.
+pub fn apply_marked(
+    existing: &str,
+    content: &str,
+    start_marker: &str,
+    end_marker: &str,
+    note: &str,
+) -> Result<String, BlockError> {
+    let block = format!("{start_marker}\n{note}\n\n{}\n{end_marker}", content.trim());
+    let start = existing.find(start_marker);
+    let end = existing.find(end_marker);
     match (start, end) {
         (Some(s), Some(e)) if e > s => {
-            let after = e + BLOCK_END.len();
+            let after = e + end_marker.len();
             Ok(format!("{}{}{}", &existing[..s], block, &existing[after..]))
         }
         (None, None) => {
@@ -288,7 +301,8 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("sb-test-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("agent")).unwrap();
-        // SAFETY: tests in this module that touch HEARTH_HOME run in this one test only.
+        let _home = TEST_HOME_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        // SAFETY: every test that touches HEARTH_HOME holds TEST_HOME_LOCK.
         unsafe { std::env::set_var("HEARTH_HOME", dir.join("home")) };
         let file = dir.join("agent").join("CLAUDE.md");
         fs::write(&file, "mine\n").unwrap();

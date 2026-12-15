@@ -49,6 +49,8 @@ export type RunRequest = {
   resume: string | null;
   model: string | null;
   effort: string | null;
+  /** Runs the task in this space: its folder, instructions and connectors. */
+  spaceId: string | null;
 };
 
 export type Model = {
@@ -90,4 +92,34 @@ export const connectorsApi = {
   signIn: (id: string) => invoke<void>("sign_in_connector", { id }),
   setAgent: (id: string, agent: AgentId, on: boolean) => invoke<void>("set_connector_agent", { id, agent, on }),
   remove: (id: string) => invoke<void>("remove_connector", { id }),
+};
+
+export type MemoryMode = "direct" | "suggest";
+
+export type Space = {
+  id: string;
+  name: string;
+  /** null means Auto. */
+  defaultAgent: AgentId | "auto" | null;
+  /** Connector ids this space's tasks may use. */
+  connectors: string[];
+  memoryMode: MemoryMode;
+  createdAt: number;
+};
+
+export type SpaceDoc = "instructions" | "memory";
+
+export const spacesApi = {
+  list: () => invoke<Space[]>("list_spaces"),
+  create: (name: string) => invoke<Space>("create_space", { name }),
+  update: (space: Space) => invoke<Space>("update_space", { space }),
+  remove: (id: string) => invoke<void>("delete_space", { id }),
+  readDoc: (id: string, doc: SpaceDoc) => invoke<string>("read_space_doc", { id, doc }),
+  saveDoc: (id: string, doc: SpaceDoc, content: string) => invoke<void>("save_space_doc", { id, doc, content }),
+  folder: (id: string) => invoke<string>("space_folder", { id }),
+};
+
+export const historyApi = {
+  save: (spaceId: string | null, conversation: unknown) => invoke<void>("save_conversation", { spaceId, conversation }),
+  list: () => invoke<unknown[]>("list_conversations"),
 };

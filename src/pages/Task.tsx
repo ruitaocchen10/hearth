@@ -3,7 +3,7 @@ import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import type { AgentId, AgentStatus, ModelCatalog } from "../api";
+import type { AgentId, AgentStatus, ModelCatalog, Space } from "../api";
 import { AGENT_NAMES, type Choice, type Conversation, type Run } from "../conversations";
 import { Icon } from "../components/Icon";
 import {
@@ -16,10 +16,13 @@ type Props = {
   agents: AgentStatus[];
   defaultCwd: string;
   catalog: ModelCatalog | null;
+  /** The space this task runs in, and its folder, or null for a task on its own. */
+  space: Space | null;
+  spaceFolder: string;
   onSend: (
     prompt: string,
     choice: Choice,
-    setup: { cwd: string; allowEdits: boolean; prefs: Prefs; compare: [Target, Target] },
+    setup: { cwd: string; allowEdits: boolean; prefs: Prefs; compare: [Target, Target]; spaceId: string | null },
   ) => void;
   onRetry: (turnId: string, target: Target) => void;
   onStop: (runId: string) => void;
@@ -39,9 +42,9 @@ function installedNote(agents: AgentStatus[], id: AgentId, ok: string) {
 
 const homeRelative = (p: string) => p.replace(/^\/Users\/[^/]+/, "~");
 
-export function TaskPage({ conversation, agents, defaultCwd, catalog, onSend, onRetry, onStop }: Props) {
+export function TaskPage({ conversation, agents, defaultCwd, catalog, space, spaceFolder, onSend, onRetry, onStop }: Props) {
   const [prompt, setPrompt] = useState("");
-  const [choice, setChoice] = useState<Choice>("auto");
+  const [choice, setChoice] = useState<Choice>(space?.defaultAgent ?? "auto");
   const [menuOpen, setMenuOpen] = useState(false);
   const [cwd, setCwd] = useState(defaultCwd);
   const [allowEdits, setAllowEdits] = useState(false);
@@ -85,8 +88,8 @@ export function TaskPage({ conversation, agents, defaultCwd, catalog, onSend, on
 
   useEffect(() => setCwd(defaultCwd), [defaultCwd]);
 
-  // A conversation keeps the folder and edit setting it started with.
-  const lockedCwd = conversation?.cwd ?? cwd;
+  // A conversation keeps the folder and edit setting it started with; a space has its own folder.
+  const lockedCwd = conversation?.cwd ?? (space ? spaceFolder : cwd);
   const lockedEdits = conversation?.allowEdits ?? allowEdits;
   const running = conversation?.turns.some((t) => t.runs.some((r) => r.status === "running")) ?? false;
 
@@ -98,7 +101,7 @@ export function TaskPage({ conversation, agents, defaultCwd, catalog, onSend, on
   const submit = () => {
     const text = prompt.trim();
     if (!text || running) return;
-    onSend(text, choice, { cwd: lockedCwd, allowEdits: lockedEdits, prefs, compare });
+    onSend(text, choice, { cwd: lockedCwd, allowEdits: lockedEdits, prefs, compare, spaceId: conversation?.spaceId ?? space?.id ?? null });
     setPrompt("");
   };
 
@@ -168,10 +171,17 @@ export function TaskPage({ conversation, agents, defaultCwd, catalog, onSend, on
           }}
         />
         <div className="composer__bar">
-          <button className="btn btn--pill" onClick={pickFolder} disabled={!!conversation} title={lockedCwd}>
-            <Icon name="folder" size={15} />
-            {homeRelative(lockedCwd).split("/").pop() || "~"}
-          </button>
+          {space ? (
+            <span className="btn btn--pill space-chip" title={homeRelative(lockedCwd)}>
+              <Icon name="box" size={15} />
+              {space.name}
+            </span>
+          ) : (
+            <button className="btn btn--pill" onClick={pickFolder} disabled={!!conversation} title={lockedCwd}>
+              <Icon name="folder" size={15} />
+              {homeRelative(lockedCwd).split("/").pop() || "~"}
+            </button>
+          )}
           <label className={`toggle${conversation ? " toggle--locked" : ""}`}>
             <input type="checkbox" checked={lockedEdits} disabled={!!conversation} onChange={(e) => setAllowEdits(e.target.checked)} />
             Can edit files
@@ -187,7 +197,9 @@ export function TaskPage({ conversation, agents, defaultCwd, catalog, onSend, on
         </div>
       </div>
       <div className="composer__note">
-        Runs on this Mac in {homeRelative(lockedCwd)}, with your memory.md.{" "}
+        {space
+          ? <>Runs on this Mac in the {space.name} space, with its instructions and memory and your memory.md.{" "}</>
+          : <>Runs on this Mac in {homeRelative(lockedCwd)}, with your memory.md.{" "}</>}
         {lockedEdits ? "Agents can edit files in this folder." : "Agents can read but not change files."}
       </div>
     </div>
@@ -197,7 +209,7 @@ export function TaskPage({ conversation, agents, defaultCwd, catalog, onSend, on
     return (
       <main className="page page--center">
         <div className="empty">
-          <h1 className="empty__title">What should your agents do?</h1>
+          <h1 className="empty__title">{space ? `What should your agents do in ${space.name}?` : "What should your agents do?"}</h1>
           {composer}
         </div>
       </main>
@@ -207,6 +219,12 @@ export function TaskPage({ conversation, agents, defaultCwd, catalog, onSend, on
   return (
     <main className="page">
       <header className="topbar">
+        {space && (
+          <>
+            <span className="crumb-sep">{space.name}</span>
+            <span className="crumb-sep">/</span>
+          </>
+        )}
         <span className="crumb">{conversation.title}</span>
         <span className="topbar__status">{homeRelative(conversation.cwd)}</span>
       </header>
