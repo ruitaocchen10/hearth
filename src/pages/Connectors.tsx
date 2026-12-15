@@ -13,6 +13,7 @@ const CATALOG: CatalogItem[] = [
   { name: "Linear", url: "https://mcp.linear.app/mcp", about: "Issues and projects" },
   { name: "Notion", url: "https://mcp.notion.com/mcp", about: "Pages and databases" },
   { name: "Sentry", url: "https://mcp.sentry.dev/mcp", about: "Errors and performance" },
+  { name: "Buffer", url: "https://mcp.buffer.com/mcp", about: "Social posts, queue and analytics" },
   { name: "GitHub", url: null, about: "Repos, issues, pull requests", note: "Coming later: GitHub only lets apps registered in advance sign in." },
 ];
 

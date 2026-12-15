@@ -1,9 +1,10 @@
-import { siAtlassian, siFigma, siGithub, siLinear, siNotion, siSentry, siSupabase, siVercel, type SimpleIcon } from "simple-icons";
+import { siAtlassian, siBuffer, siFigma, siGithub, siLinear, siNotion, siSentry, siSupabase, siVercel, type SimpleIcon } from "simple-icons";
 
 /** Logos from Simple Icons, bundled with the app: matched by the server's host. */
 const BY_HOST: [string, SimpleIcon][] = [
   ["vercel.com", siVercel],
   ["atlassian.com", siAtlassian],
+  ["buffer.com", siBuffer],
   ["figma.com", siFigma],
   ["supabase.com", siSupabase],
   ["linear.app", siLinear],
