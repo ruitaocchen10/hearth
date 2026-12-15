@@ -10,13 +10,15 @@ A local desktop app (Tauri + React) that gives all your AI agents the same memor
 
   The copy sits between `<!-- hearth:memory:start -->` and `<!-- hearth:memory:end -->`. Text outside those markers is yours and never changes. Before the first change in each session, the old file is backed up to `~/Hearth/backups/`. Nothing syncs while memory.md still holds only the starter template.
 - **Tasks.** Send a prompt to Claude Code (`claude -p`), Codex (`codex exec`) or Muse Code (`muse exec`, untested), each on your own sign-in. Pick an agent, let Auto choose (coding goes to Codex, everything else to Claude Code), or Compare two side by side. Answers stream in; replies continue the same agent session. Tasks run in `~/Hearth/workspace` or a folder you pick, read-only unless you tick "Can edit files". When an agent hits its plan's usage limit, Hearth says so and offers to send the task to another agent.
+- **Connectors.** Sign in once in Hearth to a service's official MCP server (Atlassian, Vercel, Figma, Supabase, Linear, Notion, Sentry, or any server that supports MCP sign-in). `hearth-mcp` keeps the tokens in your Keychain and is what each agent runs: Hearth adds a `hearth-<id>` entry to Claude Code and Codex with their own `mcp add` commands, so agent configs never hold a token. GitHub isn't supported yet: it only accepts apps registered in advance.
 - **Agent detection.** Finds `claude`, `codex` and `muse` using your login shell's PATH.
 
 ## Next
 
 1. Keep task history between launches (it's in memory only for now).
-2. Connectors: one MCP connector library, switched on per agent.
-3. Muse Code memory sync, once its instructions file is confirmed.
+2. GitHub, through a registered GitHub app or a token.
+3. Muse Code: memory sync and connectors, once its config files are confirmed.
+4. Ship hearth-mcp inside the app bundle (it's built separately for now: `cd hearth-mcp && cargo build --release`).
 
 ## Develop
 

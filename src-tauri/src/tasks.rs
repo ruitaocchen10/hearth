@@ -118,9 +118,10 @@ pub fn parse_claude(line: &str) -> Vec<TaskEvent> {
             let delta = &v["event"]["delta"];
             if str_at(&v, &["event", "type"]) == Some("content_block_delta")
                 && str_at(delta, &["type"]) == Some("text_delta")
-                && let Some(text) = str_at(delta, &["text"]) {
-                    return vec![TaskEvent::Text { delta: text.into() }];
-                }
+                && let Some(text) = str_at(delta, &["text"])
+            {
+                return vec![TaskEvent::Text { delta: text.into() }];
+            }
             vec![]
         }
         // Text already arrived in pieces; whole messages only add the tools used.
@@ -245,7 +246,15 @@ pub struct Invocation {
 
 /// The command line for each agent. The prompt always goes in on stdin, so
 /// nothing in it can be read as a flag.
-pub fn invocation(agent: &str, allow_edits: bool, resume: Option<&str>) -> Option<Invocation> {
+/// `connectors` are the Hearth connector entries (`hearth-<id>`) switched on for
+/// this agent. Claude Code refuses MCP tools in a background run unless they're
+/// allowed by name; the user already chose these, so they're allowed.
+pub fn invocation(
+    agent: &str,
+    allow_edits: bool,
+    resume: Option<&str>,
+    connectors: &[String],
+) -> Option<Invocation> {
     let s = |x: &str| x.to_string();
     match agent {
         "claude" => {
@@ -266,6 +275,10 @@ pub fn invocation(agent: &str, allow_edits: bool, resume: Option<&str>) -> Optio
                     "default"
                 }),
             ]);
+            if !connectors.is_empty() {
+                args.push(s("--allowedTools"));
+                args.extend(connectors.iter().map(|c| format!("mcp__{c}")));
+            }
             if let Some(id) = resume {
                 args.extend([s("--resume"), s(id)]);
             }
@@ -380,6 +393,15 @@ mod tests {
     }
 
     #[test]
+    fn claude_may_use_hearth_connectors() {
+        let args = invocation("claude", false, None, &["hearth-atlassian".into()])
+            .unwrap()
+            .args;
+        let i = args.iter().position(|a| a == "--allowedTools").unwrap();
+        assert_eq!(args[i + 1], "mcp__hearth-atlassian");
+    }
+
+    #[test]
     fn classifies_errors() {
         assert_eq!(classify("You've hit your usage limit"), "limit");
         assert_eq!(classify("Please run /login to sign in"), "auth");
@@ -389,10 +411,10 @@ mod tests {
     #[test]
     fn prompt_never_goes_on_the_command_line() {
         for agent in ["claude", "codex", "muse"] {
-            let inv = invocation(agent, false, Some("abc")).unwrap();
+            let inv = invocation(agent, false, Some("abc"), &[]).unwrap();
             assert!(!inv.args.iter().any(|a| a.contains("secret prompt")));
         }
-        let codex = invocation("codex", false, Some("abc")).unwrap().args;
+        let codex = invocation("codex", false, Some("abc"), &[]).unwrap().args;
         assert_eq!(codex[0], "exec");
         assert_eq!(&codex[codex.len() - 3..], &["resume", "abc", "-"]);
         assert_eq!(codex.last().unwrap(), "-");

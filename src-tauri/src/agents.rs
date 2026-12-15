@@ -5,11 +5,11 @@
 
 use serde::Serialize;
 use std::collections::HashSet;
-use std::path::PathBuf;
 use std::io::Read;
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
 use std::sync::OnceLock;
+use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -89,7 +89,11 @@ fn login_shell_path() -> Option<String> {
             paths.push(p);
         }
     }
-    if paths.is_empty() { None } else { Some(paths.join(":")) }
+    if paths.is_empty() {
+        None
+    } else {
+        Some(paths.join(":"))
+    }
 }
 
 fn run_with_timeout(shell: &str, flags: &str, limit: Duration) -> Option<String> {
@@ -116,7 +120,10 @@ fn run_with_timeout(shell: &str, flags: &str, limit: Duration) -> Option<String>
     let mut out = String::new();
     child.stdout.take()?.read_to_string(&mut out).ok()?;
     // Interactive shells can print banners first; the PATH is the last line.
-    out.lines().last().map(|l| l.trim().to_string()).filter(|l| !l.is_empty())
+    out.lines()
+        .last()
+        .map(|l| l.trim().to_string())
+        .filter(|l| !l.is_empty())
 }
 
 /// Looks up the PATH now, off the main thread, so the first task doesn't wait for it.

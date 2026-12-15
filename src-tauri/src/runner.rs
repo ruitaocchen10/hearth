@@ -22,6 +22,8 @@ pub struct Request {
     pub cwd: PathBuf,
     pub allow_edits: bool,
     pub resume: Option<String>,
+    /// Hearth connector entries switched on for this agent.
+    pub connectors: Vec<String>,
 }
 
 impl Runs {
@@ -30,8 +32,12 @@ impl Runs {
     where
         F: Fn(TaskEvent) + Send + Sync + 'static,
     {
-        let Some(inv) = tasks::invocation(&req.agent, req.allow_edits, req.resume.as_deref())
-        else {
+        let Some(inv) = tasks::invocation(
+            &req.agent,
+            req.allow_edits,
+            req.resume.as_deref(),
+            &req.connectors,
+        ) else {
             return Err(format!("Unknown agent: {}", req.agent));
         };
         let command = match req.agent.as_str() {
@@ -185,15 +191,18 @@ mod tests {
         let req = Request {
             run_id: "live".into(),
             agent,
-            prompt: "Reply with exactly: hearth ok".into(),
+            prompt: std::env::var("HEARTH_LIVE_PROMPT").unwrap_or_else(|_| "Reply with exactly: hearth ok".into()),
             cwd: std::env::temp_dir().join("hearth-live-test"),
             allow_edits: false,
             resume: None,
+            connectors: crate::connectors::entries_for(&std::env::var("HEARTH_LIVE_AGENT").unwrap_or_else(|_| "claude".into())),
         };
         runs.start(req, move |e| tx.send(e).unwrap()).unwrap();
         let mut text = String::new();
         loop {
-            let e = rx.recv_timeout(Duration::from_secs(180)).expect("the agent took too long");
+            let e = rx
+                .recv_timeout(Duration::from_secs(180))
+                .expect("the agent took too long");
             println!("{e:?}");
             match e {
                 TaskEvent::Text { delta } => text.push_str(&delta),

@@ -86,7 +86,9 @@ fn run_task(
     // Agents read memory from their own files, so make sure those are current.
     // A memory.md that is still the blank template simply isn't synced.
     let _ = do_sync(&backed_up);
+    let connectors = connectors::entries_for(&agent);
     let req = runner::Request {
+        connectors,
         run_id,
         agent,
         prompt,
@@ -100,8 +102,12 @@ fn run_task(
 }
 
 /// Connector work runs off the main thread: it waits on the network and the browser.
-async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
-    tauri::async_runtime::spawn_blocking(f).await.map_err(|e| e.to_string())?
+async fn blocking<T: Send + 'static>(
+    f: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(f)
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
