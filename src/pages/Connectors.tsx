@@ -14,6 +14,14 @@ const CATALOG: CatalogItem[] = [
   { name: "Notion", url: "https://mcp.notion.com/mcp", about: "Pages and databases" },
   { name: "Sentry", url: "https://mcp.sentry.dev/mcp", about: "Errors and performance" },
   { name: "Buffer", url: "https://mcp.buffer.com/mcp", about: "Social posts, queue and analytics" },
+  { name: "Canva", url: "https://mcp.canva.com/mcp", about: "Designs and brand assets" },
+  { name: "Higgsfield", url: "https://mcp.higgsfield.ai/mcp", about: "AI images and video (paid plan)" },
+  { name: "Zapier", url: "https://mcp.zapier.com/api/v1/connect", about: "Actions in thousands of other apps" },
+  { name: "Stripe", url: "https://mcp.stripe.com", about: "Payments, customers and invoices" },
+  { name: "Airtable", url: "https://mcp.airtable.com/mcp", about: "Bases and records" },
+  { name: "Granola", url: "https://mcp.granola.ai/mcp", about: "Meeting notes" },
+  { name: "Dropbox", url: "https://mcp.dropbox.com/mcp", about: "Files and folders" },
+  { name: "Miro", url: "https://mcp.miro.com", about: "Boards and diagrams" },
   { name: "GitHub", url: null, about: "Repos, issues, pull requests", note: "Coming later: GitHub only lets apps registered in advance sign in." },
 ];
 
