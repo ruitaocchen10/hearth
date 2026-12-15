@@ -24,6 +24,8 @@ pub struct Request {
     pub resume: Option<String>,
     /// Hearth connector entries switched on for this agent.
     pub connectors: Vec<String>,
+    pub model: Option<String>,
+    pub effort: Option<String>,
 }
 
 impl Runs {
@@ -37,6 +39,8 @@ impl Runs {
             req.allow_edits,
             req.resume.as_deref(),
             &req.connectors,
+            req.model.as_deref(),
+            req.effort.as_deref(),
         ) else {
             return Err(format!("Unknown agent: {}", req.agent));
         };
@@ -191,11 +195,16 @@ mod tests {
         let req = Request {
             run_id: "live".into(),
             agent,
-            prompt: std::env::var("HEARTH_LIVE_PROMPT").unwrap_or_else(|_| "Reply with exactly: hearth ok".into()),
+            prompt: std::env::var("HEARTH_LIVE_PROMPT")
+                .unwrap_or_else(|_| "Reply with exactly: hearth ok".into()),
             cwd: std::env::temp_dir().join("hearth-live-test"),
             allow_edits: false,
             resume: None,
-            connectors: crate::connectors::entries_for(&std::env::var("HEARTH_LIVE_AGENT").unwrap_or_else(|_| "claude".into())),
+            connectors: crate::connectors::entries_for(
+                &std::env::var("HEARTH_LIVE_AGENT").unwrap_or_else(|_| "claude".into()),
+            ),
+            model: std::env::var("HEARTH_LIVE_MODEL").ok(),
+            effort: std::env::var("HEARTH_LIVE_EFFORT").ok(),
         };
         runs.start(req, move |e| tx.send(e).unwrap()).unwrap();
         let mut text = String::new();

@@ -47,6 +47,22 @@ export type RunRequest = {
   cwd: string;
   allowEdits: boolean;
   resume: string | null;
+  model: string | null;
+  effort: string | null;
+};
+
+export type Model = {
+  id: string;
+  label: string;
+  description: string;
+  efforts: string[];
+  defaultEffort: string | null;
+};
+
+export type ModelCatalog = { claude: Model[]; codex: Model[] };
+
+export const modelsApi = {
+  list: () => invoke<ModelCatalog>("list_models"),
 };
 
 export const tasksApi = {

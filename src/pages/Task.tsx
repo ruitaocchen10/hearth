@@ -3,16 +3,25 @@ import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import type { AgentId, AgentStatus } from "../api";
+import type { AgentId, AgentStatus, ModelCatalog } from "../api";
 import { AGENT_NAMES, type Choice, type Conversation, type Run } from "../conversations";
 import { Icon } from "../components/Icon";
+import {
+  EFFORT_LABELS, effortsFor, loadCompare, loadPrefs, modelLabel, modelsFor, saveCompare, savePrefs,
+  type Prefs, type Target,
+} from "../models";
 
 type Props = {
   conversation: Conversation | null;
   agents: AgentStatus[];
   defaultCwd: string;
-  onSend: (prompt: string, choice: Choice, options: { cwd: string; allowEdits: boolean }) => void;
-  onRetry: (turnId: string, agent: AgentId) => void;
+  catalog: ModelCatalog | null;
+  onSend: (
+    prompt: string,
+    choice: Choice,
+    setup: { cwd: string; allowEdits: boolean; prefs: Prefs; compare: [Target, Target] },
+  ) => void;
+  onRetry: (turnId: string, target: Target) => void;
   onStop: (runId: string) => void;
 };
 
@@ -30,13 +39,48 @@ function installedNote(agents: AgentStatus[], id: AgentId, ok: string) {
 
 const homeRelative = (p: string) => p.replace(/^\/Users\/[^/]+/, "~");
 
-export function TaskPage({ conversation, agents, defaultCwd, onSend, onRetry, onStop }: Props) {
+export function TaskPage({ conversation, agents, defaultCwd, catalog, onSend, onRetry, onStop }: Props) {
   const [prompt, setPrompt] = useState("");
   const [choice, setChoice] = useState<Choice>("auto");
   const [menuOpen, setMenuOpen] = useState(false);
   const [cwd, setCwd] = useState(defaultCwd);
   const [allowEdits, setAllowEdits] = useState(false);
+  const [prefs, setPrefsState] = useState<Prefs>(loadPrefs);
+  const [compare, setCompareState] = useState<[Target, Target]>(loadCompare);
+  const setPrefs = (agent: AgentId, model: string | null, effort: string | null) =>
+    setPrefsState((p) => {
+      const next = { ...p, [agent]: { model, effort } };
+      savePrefs(next);
+      return next;
+    });
+  const setCompare = (i: 0 | 1, t: Target) =>
+    setCompareState((c) => {
+      const next: [Target, Target] = i === 0 ? [t, c[1]] : [c[0], t];
+      saveCompare(next);
+      return next;
+    });
   const endRef = useRef<HTMLDivElement>(null);
+  const pickerRef = useRef<HTMLDivElement>(null);
+
+  // The menu stays open while you set the model; a click outside or Escape closes it.
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (!pickerRef.current?.contains(e.target as Node)) setMenuOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setMenuOpen(false);
+        inputRef.current?.focus();
+      }
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [menuOpen]);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => setCwd(defaultCwd), [defaultCwd]);
@@ -54,7 +98,7 @@ export function TaskPage({ conversation, agents, defaultCwd, onSend, onRetry, on
   const submit = () => {
     const text = prompt.trim();
     if (!text || running) return;
-    onSend(text, choice, { cwd: lockedCwd, allowEdits: lockedEdits });
+    onSend(text, choice, { cwd: lockedCwd, allowEdits: lockedEdits, prefs, compare });
     setPrompt("");
   };
 
@@ -63,10 +107,17 @@ export function TaskPage({ conversation, agents, defaultCwd, onSend, onRetry, on
     if (typeof dir === "string") setCwd(dir);
   };
 
-  const label = CHOICES.find((c) => c.id === choice)?.label ?? "Auto";
+  const describe = (t: Target) =>
+    [AGENT_NAMES[t.agent], modelLabel(catalog, t.agent, t.model), t.effort ? EFFORT_LABELS[t.effort] ?? t.effort : null]
+      .filter(Boolean)
+      .join(" · ");
+  const label =
+    choice === "auto" ? "Auto"
+    : choice === "compare" ? `Compare: ${compare.map((t) => modelLabel(catalog, t.agent, t.model) ?? AGENT_NAMES[t.agent]).join(" vs ")}`
+    : describe({ agent: choice, ...prefs[choice] });
 
   const composer = (
-    <div className="composer-wrap">
+    <div className="composer-wrap" ref={pickerRef}>
       {menuOpen && (
         <div className="menu" role="menu" aria-label="Choose an agent">
           {CHOICES.map((c) => (
@@ -75,11 +126,7 @@ export function TaskPage({ conversation, agents, defaultCwd, onSend, onRetry, on
               role="menuitemradio"
               aria-checked={choice === c.id}
               className="menu__item"
-              onClick={() => {
-                setChoice(c.id);
-                setMenuOpen(false);
-                inputRef.current?.focus();
-              }}
+              onClick={() => setChoice(c.id)}
             >
               <span className="menu__text">
                 <span className="menu__label">{c.label}</span>
@@ -88,6 +135,20 @@ export function TaskPage({ conversation, agents, defaultCwd, onSend, onRetry, on
               {choice === c.id && <span className="menu__check" aria-hidden="true">✓</span>}
             </button>
           ))}
+          <div className="menu__settings">
+            {(choice === "claude" || choice === "codex") && (
+              <ModelRow catalog={catalog} target={{ agent: choice, ...prefs[choice] }} onChange={(t) => setPrefs(t.agent, t.model, t.effort)} />
+            )}
+            {choice === "auto" &&
+              (["claude", "codex"] as AgentId[]).map((a) => (
+                <ModelRow key={a} catalog={catalog} showAgent target={{ agent: a, ...prefs[a] }} onChange={(t) => setPrefs(t.agent, t.model, t.effort)} />
+              ))}
+            {choice === "compare" &&
+              compare.map((t, i) => (
+                <ModelRow key={i} catalog={catalog} pickAgent target={t} onChange={(next) => setCompare(i as 0 | 1, next)} />
+              ))}
+            {choice === "muse" && <div className="menu__note">Muse Code uses its own default model.</div>}
+          </div>
         </div>
       )}
       <div className="composer">
@@ -165,7 +226,8 @@ export function TaskPage({ conversation, agents, defaultCwd, onSend, onRetry, on
                     alternatives={(["claude", "codex"] as AgentId[]).filter(
                       (a) => !used.has(a) && agents.some((x) => x.id === a && x.installed),
                     )}
-                    onRetry={(a) => onRetry(turn.id, a)}
+                    catalog={catalog}
+                    onRetry={(a) => onRetry(turn.id, { agent: a, ...prefs[a] })}
                     onStop={() => onStop(run.id)}
                   />
                 ))}
@@ -180,19 +242,24 @@ export function TaskPage({ conversation, agents, defaultCwd, onSend, onRetry, on
   );
 }
 
-function RunView({ run, compare, alternatives, onRetry, onStop }: {
+function RunView({ run, compare, alternatives, catalog, onRetry, onStop }: {
   run: Run;
   compare: boolean;
   alternatives: AgentId[];
+  catalog: ModelCatalog | null;
   onRetry: (agent: AgentId) => void;
   onStop: () => void;
 }) {
+  const detail = [modelLabel(catalog, run.agent, run.model), run.effort ? EFFORT_LABELS[run.effort] ?? run.effort : null]
+    .filter(Boolean)
+    .join(" · ");
   const seconds = run.endedAt ? Math.max(1, Math.round((run.endedAt - run.startedAt) / 1000)) : null;
   return (
     <article className={compare ? "run run--card" : "run"} aria-busy={run.status === "running"}>
       <header className="run__head">
         <span className={`avatar avatar--${run.agent}`} aria-hidden="true">{AGENT_NAMES[run.agent][0]}</span>
         <span className="run__name">{AGENT_NAMES[run.agent]}</span>
+        {detail && <span className="muted small">{detail}</span>}
         {run.status === "running" && <span className="tag tag--blue">Working…</span>}
         {run.status === "done" && seconds && <span className="muted small">{seconds}s</span>}
         {run.status === "running" && (
@@ -273,6 +340,79 @@ function FailureView({ kind, message, agent }: { kind: string; message: string; 
       <strong>{headline}</strong>
       {kind !== "stopped" && message && <div className="failure__msg">{message}</div>}
       {hint && <div className="failure__msg">{hint}</div>}
+    </div>
+  );
+}
+
+/** Model and effort for one agent; with `pickAgent`, the agent too (for Compare). */
+function ModelRow({ catalog, target, onChange, showAgent, pickAgent }: {
+  catalog: ModelCatalog | null;
+  target: Target;
+  onChange: (t: Target) => void;
+  showAgent?: boolean;
+  pickAgent?: boolean;
+}) {
+  const models = modelsFor(catalog, target.agent);
+  const known = !target.model || models.some((m) => m.id === target.model);
+  const [custom, setCustom] = useState(!known);
+  const efforts = effortsFor(catalog, target.agent, target.model);
+  const defaultModel = target.agent === "codex" ? "Default (your Codex setting)" : "Default (your Claude setting)";
+  return (
+    <div className="model-row">
+      {pickAgent ? (
+        <select
+          aria-label="Agent"
+          value={target.agent}
+          onChange={(e) => {
+            setCustom(false);
+            onChange({ agent: e.target.value as AgentId, model: null, effort: null });
+          }}
+        >
+          <option value="claude">Claude Code</option>
+          <option value="codex">Codex</option>
+        </select>
+      ) : showAgent ? (
+        <span className="model-row__agent">{AGENT_NAMES[target.agent]}</span>
+      ) : null}
+      {custom ? (
+        <input
+          aria-label={`${AGENT_NAMES[target.agent]} model name`}
+          placeholder="Model name"
+          defaultValue={target.model ?? ""}
+          onBlur={(e) => onChange({ ...target, model: e.target.value.trim() || null })}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+          }}
+        />
+      ) : (
+        <select
+          aria-label={`${AGENT_NAMES[target.agent]} model`}
+          value={target.model ?? ""}
+          onChange={(e) => {
+            if (e.target.value === "__custom") return setCustom(true);
+            const model = e.target.value || null;
+            // Keep the effort only if the new model supports it.
+            const ok = target.effort && effortsFor(catalog, target.agent, model).includes(target.effort);
+            onChange({ ...target, model, effort: ok ? target.effort : null });
+          }}
+        >
+          <option value="">{defaultModel}</option>
+          {models.map((m) => (
+            <option key={m.id} value={m.id} title={m.description}>{m.label}</option>
+          ))}
+          <option value="__custom">Other model…</option>
+        </select>
+      )}
+      <select
+        aria-label={`${AGENT_NAMES[target.agent]} effort`}
+        value={target.effort ?? ""}
+        onChange={(e) => onChange({ ...target, effort: e.target.value || null })}
+      >
+        <option value="">Default effort</option>
+        {efforts.map((ef) => (
+          <option key={ef} value={ef}>{EFFORT_LABELS[ef] ?? ef}</option>
+        ))}
+      </select>
     </div>
   );
 }

@@ -1,6 +1,7 @@
 mod agents;
 mod connectors;
 mod memory;
+mod models;
 mod runner;
 mod tasks;
 
@@ -81,6 +82,8 @@ fn run_task(
     cwd: String,
     allow_edits: bool,
     resume: Option<String>,
+    model: Option<String>,
+    effort: Option<String>,
     on_event: Channel<tasks::TaskEvent>,
 ) -> Result<(), String> {
     // Agents read memory from their own files, so make sure those are current.
@@ -89,6 +92,8 @@ fn run_task(
     let connectors = connectors::entries_for(&agent);
     let req = runner::Request {
         connectors,
+        model,
+        effort,
         run_id,
         agent,
         prompt,
@@ -108,6 +113,11 @@ async fn blocking<T: Send + 'static>(
     tauri::async_runtime::spawn_blocking(f)
         .await
         .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn list_models() -> Result<models::Catalog, String> {
+    blocking(|| Ok(models::catalog())).await
 }
 
 #[tauri::command]
@@ -156,6 +166,7 @@ pub fn run() {
             default_workspace,
             run_task,
             stop_task,
+            list_models,
             list_connectors,
             add_connector,
             sign_in_connector,

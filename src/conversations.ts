@@ -1,11 +1,14 @@
 import { useCallback, useRef, useState } from "react";
 import { tasksApi, type AgentId, type AgentStatus, type FailKind, type TaskEvent } from "./api";
+import type { Prefs, Target } from "./models";
 
 export type Choice = "auto" | AgentId | "compare";
 
 export type Run = {
   id: string;
   agent: AgentId;
+  model: string | null;
+  effort: string | null;
   status: "running" | "done" | "failed";
   text: string;
   tools: string[];
@@ -24,13 +27,16 @@ export type Conversation = {
   cwd: string;
   allowEdits: boolean;
   turns: Turn[];
-  /** Each agent's session, so the next turn continues where it left off. */
-  sessions: Partial<Record<AgentId, string>>;
+  /** Each agent and model's session, so the next turn continues where it left off. */
+  sessions: Record<string, string>;
 };
 
 export const AGENT_NAMES: Record<AgentId, string> = { claude: "Claude Code", codex: "Codex", muse: "Muse Code" };
 
 const id = () => crypto.randomUUID();
+
+/** Comparing Opus with Fable is two sessions of one agent, so sessions are per model too. */
+const sessionKey = (t: Target) => `${t.agent}|${t.model ?? ""}`;
 
 const CODE_WORDS =
   /\b(code|coding|bug|fix|refactor|function|class|repo|repository|test|tests|compile|build|stack ?trace|implement|typescript|javascript|python|rust|swift|sql|script|regex|api|endpoint|commit|diff|lint)\b/i;
@@ -90,21 +96,25 @@ export function useConversations() {
   /** Starts one agent on a turn of a conversation. Takes the objects, not ids,
    *  so it works on a turn that was added in this same tick. */
   const startRun = useCallback(
-    (conv: Conversation, turn: Turn, agent: AgentId) => {
+    (conv: Conversation, turn: Turn, target: Target) => {
       const run: Run = {
-        id: id(), agent, status: "running", text: "", tools: [], usage: null, error: null,
-        costUsd: null, startedAt: Date.now(), endedAt: null,
+        id: id(), agent: target.agent, model: target.model, effort: target.effort, status: "running", text: "",
+        tools: [], usage: null, error: null, costUsd: null, startedAt: Date.now(), endedAt: null,
       };
+      const key = sessionKey(target);
       update(conv.id, (c) => ({
         ...c,
         turns: c.turns.map((t) => (t.id === turn.id ? { ...t, runs: [...t.runs, run] } : t)),
       }));
       tasksApi
         .run(
-          { runId: run.id, agent, prompt: turn.prompt, cwd: conv.cwd, allowEdits: conv.allowEdits, resume: conv.sessions[agent] ?? null },
+          {
+            runId: run.id, agent: target.agent, prompt: turn.prompt, cwd: conv.cwd, allowEdits: conv.allowEdits,
+            resume: conv.sessions[key] ?? null, model: target.model, effort: target.effort,
+          },
           (e) => {
             if (e.event === "session") {
-              update(conv.id, (c) => ({ ...c, sessions: { ...c.sessions, [agent]: e.data.id } }));
+              update(conv.id, (c) => ({ ...c, sessions: { ...c.sessions, [key]: e.data.id } }));
             }
             updateRun(conv.id, run.id, (r) => (r.status === "running" ? applyEvent(r, e) : r));
           },
@@ -118,10 +128,10 @@ export function useConversations() {
 
   /** Sends the same turn to another agent, e.g. after a usage limit. */
   const retryIn = useCallback(
-    (convId: string, turnId: string, agent: AgentId) => {
+    (convId: string, turnId: string, target: Target) => {
       const conv = ref.current.find((c) => c.id === convId);
       const turn = conv?.turns.find((t) => t.id === turnId);
-      if (conv && turn) startRun(conv, turn, agent);
+      if (conv && turn) startRun(conv, turn, target);
     },
     [startRun],
   );
@@ -133,18 +143,19 @@ export function useConversations() {
       prompt: string,
       choice: Choice,
       agents: AgentStatus[],
-      options: { cwd: string; allowEdits: boolean },
+      setup: { cwd: string; allowEdits: boolean; prefs: Prefs; compare: [Target, Target] },
     ) => {
       let note: string | null = null;
-      let targets: AgentId[];
+      let targets: Target[];
+      const withPrefs = (agent: AgentId): Target => ({ agent, ...setup.prefs[agent] });
       if (choice === "auto") {
         const pick = chooseAuto(prompt, agents);
-        targets = [pick.agent];
+        targets = [withPrefs(pick.agent)];
         note = `Auto picked ${AGENT_NAMES[pick.agent]}: ${pick.why}`;
       } else if (choice === "compare") {
-        targets = ["claude", "codex"];
+        targets = setup.compare;
       } else {
-        targets = [choice];
+        targets = [withPrefs(choice)];
       }
       const turn: Turn = { id: id(), prompt, runs: [], note };
       const existing = convId ? ref.current.find((c) => c.id === convId) : undefined;
@@ -153,10 +164,10 @@ export function useConversations() {
         conv = { ...existing, turns: [...existing.turns, turn] };
         update(existing.id, (c) => ({ ...c, turns: [...c.turns, turn] }));
       } else {
-        conv = { id: id(), title: titleFrom(prompt), cwd: options.cwd, allowEdits: options.allowEdits, turns: [turn], sessions: {} };
+        conv = { id: id(), title: titleFrom(prompt), cwd: setup.cwd, allowEdits: setup.allowEdits, turns: [turn], sessions: {} };
         setConversations((all) => [conv, ...all]);
       }
-      targets.forEach((a) => startRun(conv, turn, a));
+      targets.forEach((t) => startRun(conv, turn, t));
       return conv.id;
     },
     [startRun, update],

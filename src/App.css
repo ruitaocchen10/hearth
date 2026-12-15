@@ -228,3 +228,13 @@ code { font-family: var(--mono); font-size: 0.88em; background: rgba(135, 131, 1
 .nm-row { display: flex; align-items: center; gap: 12px; }
 .logo-tile { flex: none; display: grid; place-items: center; background: #fff; border: 1px solid var(--border); border-radius: 8px; }
 .logo-tile__letter { font-weight: 600; color: var(--text-muted); line-height: 1; }
+
+/* Model picker */
+.menu { width: 380px; }
+.menu__settings { border-top: 1px solid var(--border); margin-top: 6px; padding: 8px 4px 2px; display: flex; flex-direction: column; gap: 8px; }
+.menu__settings:empty { display: none; }
+.menu__note { font-size: 12px; color: var(--text-muted); padding: 0 6px; }
+.model-row { display: flex; align-items: center; gap: 6px; }
+.model-row__agent { flex: 0 0 86px; font-size: 13px; color: var(--text-muted); padding-left: 6px; }
+.model-row select, .model-row input { font: inherit; font-size: 13px; color: var(--text); min-height: 30px; min-width: 0; flex: 1; padding: 0 6px; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--bg); }
+.model-row select:last-child { flex: 0 0 112px; }

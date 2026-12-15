@@ -254,6 +254,8 @@ pub fn invocation(
     allow_edits: bool,
     resume: Option<&str>,
     connectors: &[String],
+    model: Option<&str>,
+    effort: Option<&str>,
 ) -> Option<Invocation> {
     let s = |x: &str| x.to_string();
     match agent {
@@ -279,6 +281,12 @@ pub fn invocation(
                 args.push(s("--allowedTools"));
                 args.extend(connectors.iter().map(|c| format!("mcp__{c}")));
             }
+            if let Some(m) = model {
+                args.extend([s("--model"), s(m)]);
+            }
+            if let Some(e) = effort {
+                args.extend([s("--effort"), s(e)]);
+            }
             if let Some(id) = resume {
                 args.extend([s("--resume"), s(id)]);
             }
@@ -299,6 +307,13 @@ pub fn invocation(
                     "read-only"
                 }),
             ];
+            if let Some(m) = model {
+                args.extend([s("-m"), s(m)]);
+            }
+            if let Some(e) = effort {
+                args.extend([s("-c"), format!("model_reasoning_effort={e}")]);
+            }
+            // Options go before `resume`, which takes only the session and prompt.
             if let Some(id) = resume {
                 args.extend([s("resume"), s(id)]);
             }
@@ -394,11 +409,46 @@ mod tests {
 
     #[test]
     fn claude_may_use_hearth_connectors() {
-        let args = invocation("claude", false, None, &["hearth-atlassian".into()])
-            .unwrap()
-            .args;
+        let args = invocation(
+            "claude",
+            false,
+            None,
+            &["hearth-atlassian".into()],
+            None,
+            None,
+        )
+        .unwrap()
+        .args;
         let i = args.iter().position(|a| a == "--allowedTools").unwrap();
         assert_eq!(args[i + 1], "mcp__hearth-atlassian");
+    }
+
+    #[test]
+    fn passes_model_and_effort() {
+        let claude = invocation("claude", false, None, &[], Some("fable"), Some("max"))
+            .unwrap()
+            .args
+            .join(" ");
+        assert!(claude.contains("--model fable") && claude.contains("--effort max"));
+        let codex = invocation(
+            "codex",
+            false,
+            Some("t1"),
+            &[],
+            Some("gpt-6.2-sol"),
+            Some("high"),
+        )
+        .unwrap()
+        .args;
+        let joined = codex.join(" ");
+        assert!(
+            joined.contains("-m gpt-6.2-sol") && joined.contains("-c model_reasoning_effort=high")
+        );
+        assert!(
+            codex.iter().position(|a| a == "-m").unwrap()
+                < codex.iter().position(|a| a == "resume").unwrap()
+        );
+        assert_eq!(&codex[codex.len() - 3..], &["resume", "t1", "-"]);
     }
 
     #[test]
@@ -411,10 +461,12 @@ mod tests {
     #[test]
     fn prompt_never_goes_on_the_command_line() {
         for agent in ["claude", "codex", "muse"] {
-            let inv = invocation(agent, false, Some("abc"), &[]).unwrap();
+            let inv = invocation(agent, false, Some("abc"), &[], None, None).unwrap();
             assert!(!inv.args.iter().any(|a| a.contains("secret prompt")));
         }
-        let codex = invocation("codex", false, Some("abc"), &[]).unwrap().args;
+        let codex = invocation("codex", false, Some("abc"), &[], None, None)
+            .unwrap()
+            .args;
         assert_eq!(codex[0], "exec");
         assert_eq!(&codex[codex.len() - 3..], &["resume", "abc", "-"]);
         assert_eq!(codex.last().unwrap(), "-");
