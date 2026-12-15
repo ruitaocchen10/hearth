@@ -13,8 +13,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const BLOCK_START: &str = "<!-- hearth:memory:start -->";
 pub const BLOCK_END: &str = "<!-- hearth:memory:end -->";
-const BLOCK_NOTE: &str =
-    "<!-- Copied from ~/Hearth/memory.md by Hearth. Edit it there; changes made here are overwritten. -->";
+const BLOCK_NOTE: &str = "<!-- Copied from ~/Hearth/memory.md by Hearth. Edit it there; changes made here are overwritten. -->";
 
 pub const TEMPLATE: &str = "# About me\n\n- [Your name and role]\n- [Where you work and what you're building]\n- [Time zone, languages, tools you use daily]\n\n# How I like to work\n\n- [How long answers should be, and the tone you want]\n- [When an agent should ask first, and when it should just act]\n- [Languages, frameworks and style you prefer]\n\n# Current projects\n\n- [Project]: [one line on what it is]\n\n# Never\n\n- [Things no agent should ever do]\n";
 
@@ -27,7 +26,9 @@ pub fn hearth_home() -> PathBuf {
 }
 
 pub fn home_dir() -> PathBuf {
-    std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/"))
+    std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/"))
 }
 
 pub fn memory_path() -> PathBuf {
@@ -66,7 +67,10 @@ pub enum BlockError {
 /// Puts `memory` into `existing` inside the Hearth block: replaces the block
 /// if it is there, otherwise appends one. Everything outside the block is kept.
 pub fn apply_block(existing: &str, memory: &str) -> Result<String, BlockError> {
-    let block = format!("{BLOCK_START}\n{BLOCK_NOTE}\n\n{}\n{BLOCK_END}", memory.trim());
+    let block = format!(
+        "{BLOCK_START}\n{BLOCK_NOTE}\n\n{}\n{BLOCK_END}",
+        memory.trim()
+    );
     let start = existing.find(BLOCK_START);
     let end = existing.find(BLOCK_END);
     match (start, end) {
@@ -114,8 +118,16 @@ pub fn sync_targets() -> Vec<SyncTarget> {
     };
 
     vec![
-        SyncTarget { agent: "Claude Code".into(), path: claude_dir.join("CLAUDE.md"), available: claude_dir.is_dir() },
-        SyncTarget { agent: "Codex".into(), path: codex_file, available: codex_dir.is_dir() },
+        SyncTarget {
+            agent: "Claude Code".into(),
+            path: claude_dir.join("CLAUDE.md"),
+            available: claude_dir.is_dir(),
+        },
+        SyncTarget {
+            agent: "Codex".into(),
+            path: codex_file,
+            available: codex_dir.is_dir(),
+        },
     ]
 }
 
@@ -133,8 +145,15 @@ pub struct SyncResult {
 /// Copies memory into every available agent. `backed_up` holds the files already
 /// backed up during this run of the app, so each is backed up once, before its
 /// first change.
-pub fn sync_all(memory: &str, targets: &[SyncTarget], backed_up: &mut HashSet<PathBuf>) -> Vec<SyncResult> {
-    targets.iter().map(|t| sync_one(memory, t, backed_up)).collect()
+pub fn sync_all(
+    memory: &str,
+    targets: &[SyncTarget],
+    backed_up: &mut HashSet<PathBuf>,
+) -> Vec<SyncResult> {
+    targets
+        .iter()
+        .map(|t| sync_one(memory, t, backed_up))
+        .collect()
 }
 
 fn sync_one(memory: &str, target: &SyncTarget, backed_up: &mut HashSet<PathBuf>) -> SyncResult {
@@ -154,12 +173,15 @@ fn sync_one(memory: &str, target: &SyncTarget, backed_up: &mut HashSet<PathBuf>)
         Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
         Err(e) => return error(result, format!("Could not read the file: {e}")),
     };
-    let updated = match apply_block(&existing, memory) {
-        Ok(text) => text,
-        Err(BlockError::Malformed) => {
-            return error(result, "The Hearth markers in this file are broken. Fix or remove them, then sync again.".into())
-        }
-    };
+    let updated =
+        match apply_block(&existing, memory) {
+            Ok(text) => text,
+            Err(BlockError::Malformed) => return error(
+                result,
+                "The Hearth markers in this file are broken. Fix or remove them, then sync again."
+                    .into(),
+            ),
+        };
     if updated == existing {
         result.status = "unchanged".into();
         return result;
@@ -170,7 +192,12 @@ fn sync_one(memory: &str, target: &SyncTarget, backed_up: &mut HashSet<PathBuf>)
                 backed_up.insert(target.path.clone());
                 result.backup = Some(path.display().to_string());
             }
-            Err(e) => return error(result, format!("Could not back up the file, so it was left alone: {e}")),
+            Err(e) => {
+                return error(
+                    result,
+                    format!("Could not back up the file, so it was left alone: {e}"),
+                );
+            }
         }
     }
     if let Err(e) = write_atomic(&target.path, &updated) {
@@ -187,10 +214,22 @@ fn error(mut result: SyncResult, detail: String) -> SyncResult {
 }
 
 fn backup(path: &Path, content: &str) -> io::Result<PathBuf> {
-    let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-    let parent = path.parent().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().trim_start_matches('.').to_string()).unwrap_or_default();
-    let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-    let dest = hearth_home().join("backups").join(format!("{stamp}-{parent}-{name}"));
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let parent = path
+        .parent()
+        .and_then(|p| p.file_name())
+        .map(|n| n.to_string_lossy().trim_start_matches('.').to_string())
+        .unwrap_or_default();
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let dest = hearth_home()
+        .join("backups")
+        .join(format!("{stamp}-{parent}-{name}"));
     write_atomic(&dest, content)?;
     Ok(dest)
 }
@@ -234,8 +273,14 @@ mod tests {
 
     #[test]
     fn refuses_broken_markers() {
-        assert_eq!(apply_block(&format!("{BLOCK_START}\nno end"), "m"), Err(BlockError::Malformed));
-        assert_eq!(apply_block(&format!("{BLOCK_END}\n{BLOCK_START}"), "m"), Err(BlockError::Malformed));
+        assert_eq!(
+            apply_block(&format!("{BLOCK_START}\nno end"), "m"),
+            Err(BlockError::Malformed)
+        );
+        assert_eq!(
+            apply_block(&format!("{BLOCK_END}\n{BLOCK_START}"), "m"),
+            Err(BlockError::Malformed)
+        );
     }
 
     #[test]
@@ -248,8 +293,16 @@ mod tests {
         let file = dir.join("agent").join("CLAUDE.md");
         fs::write(&file, "mine\n").unwrap();
         let targets = vec![
-            SyncTarget { agent: "A".into(), path: file.clone(), available: true },
-            SyncTarget { agent: "B".into(), path: dir.join("missing/AGENTS.md"), available: false },
+            SyncTarget {
+                agent: "A".into(),
+                path: file.clone(),
+                available: true,
+            },
+            SyncTarget {
+                agent: "B".into(),
+                path: dir.join("missing/AGENTS.md"),
+                available: false,
+            },
         ];
         let mut backed = HashSet::new();
         let r = sync_all("m1", &targets, &mut backed);

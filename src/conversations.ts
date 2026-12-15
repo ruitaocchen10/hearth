@@ -1,0 +1,168 @@
+import { useCallback, useRef, useState } from "react";
+import { tasksApi, type AgentId, type AgentStatus, type FailKind, type TaskEvent } from "./api";
+
+export type Choice = "auto" | AgentId | "compare";
+
+export type Run = {
+  id: string;
+  agent: AgentId;
+  status: "running" | "done" | "failed";
+  text: string;
+  tools: string[];
+  usage: string | null;
+  error: { kind: FailKind; message: string } | null;
+  costUsd: number | null;
+  startedAt: number;
+  endedAt: number | null;
+};
+
+export type Turn = { id: string; prompt: string; runs: Run[]; note: string | null };
+
+export type Conversation = {
+  id: string;
+  title: string;
+  cwd: string;
+  allowEdits: boolean;
+  turns: Turn[];
+  /** Each agent's session, so the next turn continues where it left off. */
+  sessions: Partial<Record<AgentId, string>>;
+};
+
+export const AGENT_NAMES: Record<AgentId, string> = { claude: "Claude Code", codex: "Codex", muse: "Muse Code" };
+
+const id = () => crypto.randomUUID();
+
+const CODE_WORDS =
+  /\b(code|coding|bug|fix|refactor|function|class|repo|repository|test|tests|compile|build|stack ?trace|implement|typescript|javascript|python|rust|swift|sql|script|regex|api|endpoint|commit|diff|lint)\b/i;
+
+/** Auto: coding to Codex, everything else to Claude Code, falling back to whichever is installed. */
+export function chooseAuto(prompt: string, agents: AgentStatus[]): { agent: AgentId; why: string } {
+  const has = (a: AgentId) => agents.some((x) => x.id === a && x.installed);
+  const wantsCodex = CODE_WORDS.test(prompt);
+  const first: AgentId = wantsCodex ? "codex" : "claude";
+  const second: AgentId = wantsCodex ? "claude" : "codex";
+  if (has(first)) return { agent: first, why: wantsCodex ? "looks like coding" : "writing, planning and questions" };
+  return { agent: second, why: `${AGENT_NAMES[first]} isn't installed` };
+}
+
+function applyEvent(run: Run, e: TaskEvent): Run {
+  switch (e.event) {
+    case "text":
+      return { ...run, text: run.text + e.data.delta };
+    case "message":
+      return { ...run, text: run.text ? `${run.text}\n\n${e.data.text}` : e.data.text };
+    case "tool":
+      return { ...run, tools: [...run.tools, e.data.label] };
+    case "usage":
+      return { ...run, usage: e.data.label };
+    case "done":
+      return { ...run, status: "done", costUsd: e.data.costUsd, endedAt: Date.now() };
+    case "failed":
+      return { ...run, status: "failed", error: e.data, endedAt: Date.now() };
+    case "session":
+      return run;
+  }
+}
+
+function titleFrom(prompt: string) {
+  const line = prompt.trim().split("\n")[0];
+  return line.length > 48 ? `${line.slice(0, 46)}…` : line;
+}
+
+export function useConversations() {
+  const [conversations, setConversations] = useState<Conversation[]>([]);
+  const ref = useRef(conversations);
+  ref.current = conversations;
+
+  const update = useCallback((convId: string, fn: (c: Conversation) => Conversation) => {
+    setConversations((all) => all.map((c) => (c.id === convId ? fn(c) : c)));
+  }, []);
+
+  const updateRun = useCallback(
+    (convId: string, runId: string, fn: (r: Run) => Run) =>
+      update(convId, (c) => ({
+        ...c,
+        turns: c.turns.map((t) => ({ ...t, runs: t.runs.map((r) => (r.id === runId ? fn(r) : r)) })),
+      })),
+    [update],
+  );
+
+  /** Starts one agent on a turn of a conversation. Takes the objects, not ids,
+   *  so it works on a turn that was added in this same tick. */
+  const startRun = useCallback(
+    (conv: Conversation, turn: Turn, agent: AgentId) => {
+      const run: Run = {
+        id: id(), agent, status: "running", text: "", tools: [], usage: null, error: null,
+        costUsd: null, startedAt: Date.now(), endedAt: null,
+      };
+      update(conv.id, (c) => ({
+        ...c,
+        turns: c.turns.map((t) => (t.id === turn.id ? { ...t, runs: [...t.runs, run] } : t)),
+      }));
+      tasksApi
+        .run(
+          { runId: run.id, agent, prompt: turn.prompt, cwd: conv.cwd, allowEdits: conv.allowEdits, resume: conv.sessions[agent] ?? null },
+          (e) => {
+            if (e.event === "session") {
+              update(conv.id, (c) => ({ ...c, sessions: { ...c.sessions, [agent]: e.data.id } }));
+            }
+            updateRun(conv.id, run.id, (r) => (r.status === "running" ? applyEvent(r, e) : r));
+          },
+        )
+        .catch((err) =>
+          updateRun(conv.id, run.id, (r) => ({ ...r, status: "failed", error: { kind: "failed", message: String(err) }, endedAt: Date.now() })),
+        );
+    },
+    [update, updateRun],
+  );
+
+  /** Sends the same turn to another agent, e.g. after a usage limit. */
+  const retryIn = useCallback(
+    (convId: string, turnId: string, agent: AgentId) => {
+      const conv = ref.current.find((c) => c.id === convId);
+      const turn = conv?.turns.find((t) => t.id === turnId);
+      if (conv && turn) startRun(conv, turn, agent);
+    },
+    [startRun],
+  );
+
+  /** Sends a prompt, starting a new conversation when `convId` is null. Returns the conversation id. */
+  const send = useCallback(
+    (
+      convId: string | null,
+      prompt: string,
+      choice: Choice,
+      agents: AgentStatus[],
+      options: { cwd: string; allowEdits: boolean },
+    ) => {
+      let note: string | null = null;
+      let targets: AgentId[];
+      if (choice === "auto") {
+        const pick = chooseAuto(prompt, agents);
+        targets = [pick.agent];
+        note = `Auto picked ${AGENT_NAMES[pick.agent]}: ${pick.why}`;
+      } else if (choice === "compare") {
+        targets = ["claude", "codex"];
+      } else {
+        targets = [choice];
+      }
+      const turn: Turn = { id: id(), prompt, runs: [], note };
+      const existing = convId ? ref.current.find((c) => c.id === convId) : undefined;
+      let conv: Conversation;
+      if (existing) {
+        conv = { ...existing, turns: [...existing.turns, turn] };
+        update(existing.id, (c) => ({ ...c, turns: [...c.turns, turn] }));
+      } else {
+        conv = { id: id(), title: titleFrom(prompt), cwd: options.cwd, allowEdits: options.allowEdits, turns: [turn], sessions: {} };
+        setConversations((all) => [conv, ...all]);
+      }
+      targets.forEach((a) => startRun(conv, turn, a));
+      return conv.id;
+    },
+    [startRun, update],
+  );
+
+  const stop = useCallback((runId: string) => tasksApi.stop(runId), []);
+
+  return { conversations, send, retryIn, stop };
+}

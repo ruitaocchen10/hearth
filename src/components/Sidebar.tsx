@@ -7,9 +7,13 @@ type Props = {
   page: Page;
   onNavigate: (page: Page) => void;
   agents: AgentStatus[] | null;
+  recents: { id: string; title: string; running: boolean }[];
+  activeId: string | null;
+  onOpen: (id: string) => void;
+  onNewTask: () => void;
 };
 
-export function Sidebar({ page, onNavigate, agents }: Props) {
+export function Sidebar({ page, onNavigate, agents, recents, activeId, onOpen, onNewTask }: Props) {
   const item = (id: Page, label: string, icon: Parameters<typeof Icon>[0]["name"]) => (
     <button className={`nav${page === id ? " nav--active" : ""}`} aria-current={page === id ? "page" : undefined} onClick={() => onNavigate(id)}>
       <Icon name={icon} />
@@ -23,12 +27,27 @@ export function Sidebar({ page, onNavigate, agents }: Props) {
         <div className="logo" aria-hidden="true">H</div>
         <span>Hearth</span>
       </div>
-      {item("task", "New task", "plus")}
+      <button className={`nav${page === "task" && !activeId ? " nav--active" : ""}`} onClick={onNewTask}>
+        <Icon name="plus" />
+        New task
+      </button>
       {item("memory", "Memory", "doc")}
       {item("connectors", "Connectors", "plug")}
 
       <div className="sidebar__label">Recents</div>
-      <div className="sidebar__empty">Tasks you run will show up here.</div>
+      {recents.length === 0 && <div className="sidebar__empty">Tasks you run will show up here.</div>}
+      {recents.map((r) => (
+        <button
+          key={r.id}
+          className={`nav nav--recent${page === "task" && activeId === r.id ? " nav--active" : ""}`}
+          aria-current={page === "task" && activeId === r.id ? "page" : undefined}
+          onClick={() => onOpen(r.id)}
+          title={r.title}
+        >
+          <span className="nav__text">{r.title}</span>
+          {r.running && <span className="dot dot--busy" aria-label="Running" />}
+        </button>
+      ))}
 
       <div className="sidebar__footer">
         <div className="agents" aria-label="Agents on this Mac">

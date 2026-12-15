@@ -6,7 +6,9 @@
 use serde::Serialize;
 use std::collections::HashSet;
 use std::path::PathBuf;
-use std::process::Command;
+use std::io::Read;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 use std::sync::OnceLock;
 
 #[derive(Debug, Clone, Serialize)]
@@ -42,12 +44,17 @@ pub fn detect() -> Vec<AgentStatus> {
 }
 
 pub fn find_command(cmd: &str) -> Option<PathBuf> {
-    search_dirs().iter().map(|d| d.join(cmd)).find(|p| is_executable(p))
+    search_dirs()
+        .iter()
+        .map(|d| d.join(cmd))
+        .find(is_executable)
 }
 
 fn is_executable(path: &PathBuf) -> bool {
     use std::os::unix::fs::PermissionsExt;
-    std::fs::metadata(path).map(|m| m.is_file() && m.permissions().mode() & 0o111 != 0).unwrap_or(false)
+    std::fs::metadata(path)
+        .map(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+        .unwrap_or(false)
 }
 
 fn search_dirs() -> &'static Vec<PathBuf> {
@@ -74,11 +81,53 @@ fn search_dirs() -> &'static Vec<PathBuf> {
 
 fn login_shell_path() -> Option<String> {
     let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
-    let out = Command::new(shell).args(["-ilc", "printf '%s' \"$PATH\""]).output().ok()?;
-    if !out.status.success() {
-        return None;
+    // A login shell first; an interactive one adds what's only set in .zshrc,
+    // but some setups make it slow or hang, so each try gets a short time limit.
+    let mut paths: Vec<String> = Vec::new();
+    for flags in ["-lc", "-ilc"] {
+        if let Some(p) = run_with_timeout(&shell, flags, Duration::from_secs(3)) {
+            paths.push(p);
+        }
     }
+    if paths.is_empty() { None } else { Some(paths.join(":")) }
+}
+
+fn run_with_timeout(shell: &str, flags: &str, limit: Duration) -> Option<String> {
+    let mut child = Command::new(shell)
+        .args([flags, "printf '%s' \"$PATH\""])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let start = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) if status.success() => break,
+            Ok(Some(_)) => return None,
+            Ok(None) if start.elapsed() < limit => std::thread::sleep(Duration::from_millis(25)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    }
+    let mut out = String::new();
+    child.stdout.take()?.read_to_string(&mut out).ok()?;
     // Interactive shells can print banners first; the PATH is the last line.
-    let text = String::from_utf8_lossy(&out.stdout);
-    text.lines().last().map(|l| l.trim().to_string()).filter(|l| !l.is_empty())
+    out.lines().last().map(|l| l.trim().to_string()).filter(|l| !l.is_empty())
+}
+
+/// Looks up the PATH now, off the main thread, so the first task doesn't wait for it.
+pub fn warm_up() {
+    std::thread::spawn(|| {
+        search_dirs();
+    });
+}
+
+/// A PATH for the agents we start, so they can find node, git and the rest the
+/// way they would in your terminal.
+pub fn path_env() -> std::ffi::OsString {
+    std::env::join_paths(search_dirs().iter()).unwrap_or_default()
 }
