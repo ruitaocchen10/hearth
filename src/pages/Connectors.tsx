@@ -7,7 +7,7 @@ type CatalogItem = { name: string; url: string | null; about: string; note?: str
 
 const CATALOG: CatalogItem[] = [
   { name: "Vercel", url: "https://mcp.vercel.com", about: "Deployments, logs and projects" },
-  { name: "Atlassian", url: "https://mcp.atlassian.com/v1/mcp", about: "Jira and Confluence" },
+  { name: "Atlassian", url: "https://mcp.atlassian.com/v2/mcp", about: "Jira and Confluence" },
   { name: "Figma", url: "https://mcp.figma.com/mcp", about: "Designs and components" },
   { name: "Supabase", url: "https://mcp.supabase.com/mcp", about: "Databases and auth" },
   { name: "Linear", url: "https://mcp.linear.app/mcp", about: "Issues and projects" },

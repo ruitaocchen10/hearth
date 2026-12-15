@@ -41,9 +41,36 @@ fn registry_path() -> PathBuf {
     hearth_home().join("connectors.json")
 }
 
+/// Addresses a service has retired, and where it moved. A connector on an old
+/// address is moved on load; its sign-in was for the old address, so it asks
+/// for a new one.
+const MOVED: &[(&str, &str)] = &[
+    ("https://mcp.atlassian.com/v1/mcp", "https://mcp.atlassian.com/v2/mcp"),
+    ("https://mcp.atlassian.com/v1/sse", "https://mcp.atlassian.com/v2/mcp"),
+    ("https://mcp.linear.app/sse", "https://mcp.linear.app/mcp"),
+];
+
+fn current_url(url: &str) -> &str {
+    MOVED.iter().find(|(old, _)| *old == url).map(|(_, new)| *new).unwrap_or(url)
+}
+
 fn load() -> Result<Registry, String> {
     match fs::read_to_string(registry_path()) {
-        Ok(text) => serde_json::from_str(&text).map_err(|e| format!("connectors.json is unreadable: {e}")),
+        Ok(text) => {
+            let mut reg: Registry = serde_json::from_str(&text).map_err(|e| format!("connectors.json is unreadable: {e}"))?;
+            let mut changed = false;
+            for c in &mut reg.connectors {
+                let new = current_url(&c.url);
+                if new != c.url {
+                    c.url = new.to_string();
+                    changed = true;
+                }
+            }
+            if changed {
+                save(&reg)?;
+            }
+            Ok(reg)
+        }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Registry::default()),
         Err(e) => Err(format!("Could not read connectors.json: {e}")),
     }
@@ -108,8 +135,13 @@ pub fn list() -> Result<Vec<ConnectorView>, String> {
         .into_iter()
         .map(|c| {
             let status = hearth_mcp(&["status", &c.id]);
+            // A sign-in for a different address (one that has since moved) doesn't count.
+            let signed_in = status
+                .as_ref()
+                .map(|v| v["signedIn"].as_bool() == Some(true) && v["server"].as_str() == Some(c.url.as_str()))
+                .unwrap_or(false);
             ConnectorView {
-                signed_in: status.as_ref().map(|v| v["signedIn"].as_bool() == Some(true)).unwrap_or(false),
+                signed_in,
                 error: status.err(),
                 connector: c,
             }
@@ -234,6 +266,12 @@ pub fn remove(id: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn moves_retired_addresses() {
+        assert_eq!(current_url("https://mcp.atlassian.com/v1/mcp"), "https://mcp.atlassian.com/v2/mcp");
+        assert_eq!(current_url("https://mcp.vercel.com"), "https://mcp.vercel.com");
+    }
 
     #[test]
     fn slugs() {
