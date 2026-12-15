@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { connectorsApi, type AgentId, type AgentStatus, type Connector } from "../api";
 import { Icon } from "../components/Icon";
+import { BrandLogo } from "../components/BrandLogo";
 
 type CatalogItem = { name: string; url: string | null; about: string; note?: string };
 
@@ -141,7 +142,10 @@ export function ConnectorsPage({ agents }: { agents: AgentStatus[] }) {
                 {connectors.map((c) => (
                   <tr key={c.id}>
                     <th scope="row">
-                      <div className="nm">{c.name}<span>{host(c.url)}</span></div>
+                      <div className="nm-row">
+                        <BrandLogo url={c.url} name={c.name} />
+                        <div className="nm">{c.name}<span>{host(c.url)}</span></div>
+                      </div>
                     </th>
                     <td>
                       {busy[c.id] ? (
@@ -186,6 +190,7 @@ export function ConnectorsPage({ agents }: { agents: AgentStatus[] }) {
         <div className="catalog">
           {CATALOG.filter((item) => !item.url || !added.has(item.url)).map((item) => (
             <div key={item.name} className="card">
+              <BrandLogo url={item.url} name={item.name} size={36} />
               <div className="card__text">
                 <span className="card__name">{item.name}</span>
                 <span className="card__about">{item.note ?? item.about}</span>
