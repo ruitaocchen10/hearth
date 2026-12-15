@@ -1,14 +1,14 @@
-# Switchboard
+# Hearth
 
 A local desktop app (Tauri + React) that gives all your AI agents the same memory, and later the same connectors.
 
 ## What works now
 
-- **Memory.** Edit `~/Switchboard/memory.md` in the app. It saves as you type, then copies itself into:
+- **Memory.** Edit `~/Hearth/memory.md` in the app. It saves as you type, then copies itself into:
   - Claude Code: `~/.claude/CLAUDE.md` (or `$CLAUDE_CONFIG_DIR/CLAUDE.md`)
   - Codex: `~/.codex/AGENTS.md`, or `AGENTS.override.md` when you have one, since Codex reads that first (`$CODEX_HOME` is honored)
 
-  The copy sits between `<!-- switchboard:memory:start -->` and `<!-- switchboard:memory:end -->`. Text outside those markers is yours and never changes. Before the first change in each session, the old file is backed up to `~/Switchboard/backups/`. Nothing syncs while memory.md still holds only the starter template.
+  The copy sits between `<!-- hearth:memory:start -->` and `<!-- hearth:memory:end -->`. Text outside those markers is yours and never changes. Before the first change in each session, the old file is backed up to `~/Hearth/backups/`. Nothing syncs while memory.md still holds only the starter template.
 - **Agent detection.** Finds `claude`, `codex` and `muse` using your login shell's PATH.
 
 ## Next
@@ -26,4 +26,4 @@ cd src-tauri && cargo test      # sync logic tests
 npm run tauri build             # build a .app / .dmg
 ```
 
-Set `SWITCHBOARD_HOME` to keep memory.md somewhere other than `~/Switchboard`.
+Set `HEARTH_HOME` to keep memory.md somewhere other than `~/Hearth`.

@@ -159,7 +159,7 @@ export function MemoryPage({ agents }: { agents: AgentStatus[] | null }) {
         <div className="callout">
           <Icon name="info" size={20} />
           <div>
-            Every agent reads this page. Switchboard copies it into each agent's own instructions file inside a marked
+            Every agent reads this page. Hearth copies it into each agent's own instructions file inside a marked
             block, so anything you wrote there yourself stays as it is.
             {backups.length > 0 && (
               <div className="callout__extra">

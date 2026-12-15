@@ -1,6 +1,6 @@
 //! memory.md: the one file every agent reads.
 //!
-//! Switchboard keeps the user's memory in `~/Switchboard/memory.md` and copies it
+//! Hearth keeps the user's memory in `~/Hearth/memory.md` and copies it
 //! into each agent's own instructions file inside a marked block. Text outside the
 //! block belongs to the user and is never changed.
 
@@ -11,19 +11,19 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-pub const BLOCK_START: &str = "<!-- switchboard:memory:start -->";
-pub const BLOCK_END: &str = "<!-- switchboard:memory:end -->";
+pub const BLOCK_START: &str = "<!-- hearth:memory:start -->";
+pub const BLOCK_END: &str = "<!-- hearth:memory:end -->";
 const BLOCK_NOTE: &str =
-    "<!-- Copied from ~/Switchboard/memory.md by Switchboard. Edit it there; changes made here are overwritten. -->";
+    "<!-- Copied from ~/Hearth/memory.md by Hearth. Edit it there; changes made here are overwritten. -->";
 
 pub const TEMPLATE: &str = "# About me\n\n- [Your name and role]\n- [Where you work and what you're building]\n- [Time zone, languages, tools you use daily]\n\n# How I like to work\n\n- [How long answers should be, and the tone you want]\n- [When an agent should ask first, and when it should just act]\n- [Languages, frameworks and style you prefer]\n\n# Current projects\n\n- [Project]: [one line on what it is]\n\n# Never\n\n- [Things no agent should ever do]\n";
 
-/// Where Switchboard keeps its own files. `SWITCHBOARD_HOME` overrides it.
-pub fn switchboard_home() -> PathBuf {
-    if let Some(dir) = std::env::var_os("SWITCHBOARD_HOME") {
+/// Where Hearth keeps its own files. `HEARTH_HOME` overrides it.
+pub fn hearth_home() -> PathBuf {
+    if let Some(dir) = std::env::var_os("HEARTH_HOME") {
         return PathBuf::from(dir);
     }
-    home_dir().join("Switchboard")
+    home_dir().join("Hearth")
 }
 
 pub fn home_dir() -> PathBuf {
@@ -31,7 +31,7 @@ pub fn home_dir() -> PathBuf {
 }
 
 pub fn memory_path() -> PathBuf {
-    switchboard_home().join("memory.md")
+    hearth_home().join("memory.md")
 }
 
 /// Reads memory.md, creating it from the template the first time.
@@ -52,7 +52,7 @@ pub fn write_atomic(path: &Path, content: &str) -> io::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    let tmp = path.with_extension("switchboard-tmp");
+    let tmp = path.with_extension("hearth-tmp");
     fs::write(&tmp, content)?;
     fs::rename(&tmp, path)
 }
@@ -63,7 +63,7 @@ pub enum BlockError {
     Malformed,
 }
 
-/// Puts `memory` into `existing` inside the Switchboard block: replaces the block
+/// Puts `memory` into `existing` inside the Hearth block: replaces the block
 /// if it is there, otherwise appends one. Everything outside the block is kept.
 pub fn apply_block(existing: &str, memory: &str) -> Result<String, BlockError> {
     let block = format!("{BLOCK_START}\n{BLOCK_NOTE}\n\n{}\n{BLOCK_END}", memory.trim());
@@ -157,7 +157,7 @@ fn sync_one(memory: &str, target: &SyncTarget, backed_up: &mut HashSet<PathBuf>)
     let updated = match apply_block(&existing, memory) {
         Ok(text) => text,
         Err(BlockError::Malformed) => {
-            return error(result, "The Switchboard markers in this file are broken. Fix or remove them, then sync again.".into())
+            return error(result, "The Hearth markers in this file are broken. Fix or remove them, then sync again.".into())
         }
     };
     if updated == existing {
@@ -190,7 +190,7 @@ fn backup(path: &Path, content: &str) -> io::Result<PathBuf> {
     let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     let parent = path.parent().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().trim_start_matches('.').to_string()).unwrap_or_default();
     let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-    let dest = switchboard_home().join("backups").join(format!("{stamp}-{parent}-{name}"));
+    let dest = hearth_home().join("backups").join(format!("{stamp}-{parent}-{name}"));
     write_atomic(&dest, content)?;
     Ok(dest)
 }
@@ -243,8 +243,8 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("sb-test-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("agent")).unwrap();
-        // SAFETY: tests in this module that touch SWITCHBOARD_HOME run in this one test only.
-        unsafe { std::env::set_var("SWITCHBOARD_HOME", dir.join("home")) };
+        // SAFETY: tests in this module that touch HEARTH_HOME run in this one test only.
+        unsafe { std::env::set_var("HEARTH_HOME", dir.join("home")) };
         let file = dir.join("agent").join("CLAUDE.md");
         fs::write(&file, "mine\n").unwrap();
         let targets = vec![

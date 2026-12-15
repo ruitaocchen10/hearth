@@ -20,8 +20,8 @@ export function Sidebar({ page, onNavigate, agents }: Props) {
   return (
     <nav className="sidebar" aria-label="Main">
       <div className="sidebar__brand">
-        <div className="logo" aria-hidden="true">S</div>
-        <span>Switchboard</span>
+        <div className="logo" aria-hidden="true">H</div>
+        <span>Hearth</span>
       </div>
       {item("task", "New task", "plus")}
       {item("memory", "Memory", "doc")}
