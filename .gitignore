@@ -25,3 +25,9 @@ dist-ssr
 
 # Rust build output
 target/
+
+# Hearth's own data when HEARTH_HOME points at the repo: personal context,
+# spaces and conversation history. Never commit these.
+/memory.md
+/spaces/
+/history/
