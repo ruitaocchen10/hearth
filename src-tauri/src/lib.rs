@@ -115,7 +115,7 @@ fn run_task(
                 let instructions = spaces::read_doc(id, spaces::Doc::Instructions)?;
                 let memory = spaces::read_doc(id, spaces::Doc::Memory)?;
                 let ctx = local::SpaceContext {
-                    block: spaces::block(&space, &instructions),
+                    block: spaces::block(&space, &instructions, &connectors::names()),
                     memory,
                 };
                 (files, Some(ctx))

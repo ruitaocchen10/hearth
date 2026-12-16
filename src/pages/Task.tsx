@@ -3,9 +3,10 @@ import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import type { AgentId, AgentStatus, ModelCatalog, Space } from "../api";
+import { connectorsApi, type AgentId, type AgentStatus, type Connector, type ModelCatalog, type Space } from "../api";
 import { AGENT_NAMES, type Choice, type Conversation, type Run } from "../conversations";
 import { Icon } from "../components/Icon";
+import { applyProposal, describe as describeChange, extractProposals, type Proposal } from "../proposals";
 import {
   EFFORT_LABELS, effortsFor, loadCompare, loadPrefs, modelLabel, modelsFor, saveCompare, savePrefs,
   type Prefs, type Target,
@@ -26,6 +27,12 @@ type Props = {
   ) => void;
   onRetry: (turnId: string, target: Target) => void;
   onStop: (runId: string) => void;
+  /** Records what the user did with a proposed setup change. */
+  onProposal: (runId: string, index: number, status: "applied" | "discarded") => void;
+  /** Called with the space as saved after a proposed change is applied. */
+  onSpaceChange: (space: Space) => void;
+  /** "space": just the composer, for the top of a space's page. */
+  variant?: "page" | "space";
 };
 
 const CHOICES: { id: Choice; label: string; note: (a: AgentStatus[]) => string }[] = [
@@ -58,7 +65,13 @@ function initialChoice(conversation: Conversation | null, space: Space | null): 
 
 const homeRelative = (p: string) => p.replace(/^\/Users\/[^/]+/, "~");
 
-export function TaskPage({ conversation, agents, defaultCwd, catalog, space, spaceFolder, onSend, onRetry, onStop }: Props) {
+export function TaskPage({
+  conversation, agents, defaultCwd, catalog, space, spaceFolder, onSend, onRetry, onStop, onProposal, onSpaceChange, variant = "page",
+}: Props) {
+  const [connectors, setConnectors] = useState<Connector[]>([]);
+  useEffect(() => {
+    if (space) connectorsApi.list().then(setConnectors).catch(() => {});
+  }, [space?.id]);
   const [prompt, setPrompt] = useState("");
   const [choice, setChoice] = useState<Choice>(() => initialChoice(conversation, space));
   const [menuOpen, setMenuOpen] = useState(false);
@@ -232,6 +245,8 @@ export function TaskPage({ conversation, agents, defaultCwd, catalog, space, spa
     </div>
   );
 
+  if (variant === "space") return composer;
+
   if (!conversation) {
     return (
       <main className="page page--center">
@@ -274,6 +289,19 @@ export function TaskPage({ conversation, agents, defaultCwd, catalog, space, spa
                     catalog={catalog}
                     onRetry={(a) => onRetry(turn.id, { agent: a, ...prefs[a] })}
                     onStop={() => onStop(run.id)}
+                    setup={
+                      space && run.status === "done"
+                        ? {
+                            space,
+                            connectors,
+                            onApply: async (p, i) => {
+                              onSpaceChange(await applyProposal(p, space, connectors));
+                              onProposal(run.id, i, "applied");
+                            },
+                            onDiscard: (i) => onProposal(run.id, i, "discarded"),
+                          }
+                        : null
+                    }
                   />
                 ))}
               </div>
@@ -287,7 +315,15 @@ export function TaskPage({ conversation, agents, defaultCwd, catalog, space, spa
   );
 }
 
-function RunView({ run, compare, alternatives, catalog, onRetry, onStop }: {
+type SetupHandlers = {
+  space: Space;
+  connectors: Connector[];
+  onApply: (p: Proposal, index: number) => Promise<void>;
+  onDiscard: (index: number) => void;
+};
+
+function RunView({ run, compare, alternatives, catalog, onRetry, onStop, setup }: {
+  setup: SetupHandlers | null;
   run: Run;
   compare: boolean;
   alternatives: AgentId[];
@@ -298,6 +334,8 @@ function RunView({ run, compare, alternatives, catalog, onRetry, onStop }: {
   const detail = [modelLabel(catalog, run.agent, run.model), run.effort ? EFFORT_LABELS[run.effort] ?? run.effort : null]
     .filter(Boolean)
     .join(" · ");
+  // In a space, setup changes the agent proposed become cards instead of raw JSON.
+  const { text: shown, proposals } = setup ? extractProposals(run.text) : { text: run.text, proposals: [] as Proposal[] };
   const seconds = run.endedAt ? Math.max(1, Math.round((run.endedAt - run.startedAt) / 1000)) : null;
   return (
     <article className={compare ? "run run--card" : "run"} aria-busy={run.status === "running"}>
@@ -341,18 +379,23 @@ function RunView({ run, compare, alternatives, catalog, onRetry, onStop }: {
               ),
             }}
           >
-            {run.text}
+            {shown}
           </Markdown>
         </div>
       )}
       {run.status === "running" && !run.text && <div className="muted">Thinking…</div>}
+
+      {setup &&
+        proposals.map((p, i) => (
+          <ProposalCard key={i} proposal={p} setup={setup} status={run.proposals?.[i] ?? null} onApply={() => setup.onApply(p, i)} onDiscard={() => setup.onDiscard(i)} />
+        ))}
 
       {run.error && <FailureView kind={run.error.kind} message={run.error.message} agent={run.agent} />}
 
       <footer className="run__foot">
         {run.usage && <span className="muted small">{run.usage}</span>}
         {run.status !== "running" && run.text && (
-          <button className="btn btn--small" onClick={() => navigator.clipboard.writeText(run.text)}>Copy</button>
+          <button className="btn btn--small" onClick={() => navigator.clipboard.writeText(shown)}>Copy</button>
         )}
         {run.status !== "running" &&
           alternatives.map((a) => (
@@ -474,5 +517,77 @@ function ModelRow({ catalog, target, onChange, showAgent, pickAgent }: {
         </select>
       )}
     </div>
+  );
+}
+
+function ProposalCard({ proposal, setup, status, onApply, onDiscard }: {
+  proposal: Proposal;
+  setup: SetupHandlers;
+  status: "applied" | "discarded" | null;
+  onApply: () => Promise<void>;
+  onDiscard: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const { lines, unknown } = describeChange(proposal, setup.space, setup.connectors);
+  // Once handled, the space may already match, so name what the change covered instead.
+  if (status) {
+    const KEYS: Record<string, string> = {
+      defaultAgent: "default agent", connectors: "connectors", memoryMode: "memory setting", instructions: "instructions", memoryAdd: "memory",
+    };
+    const covered = Object.keys(proposal).map((k) => KEYS[k]).join(", ");
+    return (
+      <section className="proposal proposal--done" aria-label={`Change to ${setup.space.name}`}>
+        <header className="proposal__head">
+          <Icon name="box" size={15} />
+          <span>Change {setup.space.name}: {covered}</span>
+          <span className={status === "applied" ? "tag tag--green" : "tag"}>{status === "applied" ? "Applied" : "Discarded"}</span>
+        </header>
+      </section>
+    );
+  }
+  if (lines.length === 0 && unknown.length === 0) return null;
+  const apply = () => {
+    setBusy(true);
+    setError(null);
+    onApply()
+      .catch((e) => setError(String(e)))
+      .finally(() => setBusy(false));
+  };
+  return (
+    <section className={`proposal${status ? " proposal--done" : ""}`} aria-label={`Proposed change to ${setup.space.name}`}>
+      <header className="proposal__head">
+        <Icon name="box" size={15} />
+        <span>Change {setup.space.name}</span>
+        {status === "applied" && <span className="tag tag--green">Applied</span>}
+        {status === "discarded" && <span className="tag">Discarded</span>}
+      </header>
+      <dl className="proposal__lines">
+        {lines.map((l) => (
+          <div key={l.label} className="proposal__line">
+            <dt>{l.label}</dt>
+            <dd>
+              {l.detail}
+              {l.long && (
+                <details>
+                  <summary>Show</summary>
+                  <pre>{l.long}</pre>
+                </details>
+              )}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      {unknown.length > 0 && (
+        <p className="muted small">Skipped connectors that aren't set up in Hearth: {unknown.join(", ")}.</p>
+      )}
+      {error && <div className="alert" role="alert">{error}</div>}
+      {!status && lines.length > 0 && (
+        <div className="proposal__actions">
+          <button className="btn btn--primary btn--small" onClick={apply} disabled={busy}>{busy ? "Applying…" : "Apply"}</button>
+          <button className="btn btn--small" onClick={onDiscard} disabled={busy}>Discard</button>
+        </div>
+      )}
+    </section>
   );
 }
