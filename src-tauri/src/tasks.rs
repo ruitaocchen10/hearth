@@ -232,6 +232,72 @@ pub fn parse_codex(line: &str) -> Vec<TaskEvent> {
     }
 }
 
+/// Turns Gemini CLI tool names into words; anything else shows as named.
+fn gemini_tool_label(name: &str, params: &Value) -> String {
+    let arg = |k: &str| params.get(k).and_then(Value::as_str);
+    match name {
+        "run_shell_command" => format!("Ran {}", arg("command").unwrap_or("a command")),
+        "read_file" | "read_many_files" => "Read files".into(),
+        "write_file" | "replace" => "Changed files".into(),
+        "google_web_search" => "Searched the web".into(),
+        "web_fetch" => "Read a web page".into(),
+        "glob" | "search_file_content" | "grep" | "list_directory" => "Looked through files".into(),
+        other => tool_label(other).replace("__", " · "),
+    }
+}
+
+/// Parses `gemini --output-format stream-json`.
+pub fn parse_gemini(line: &str) -> Vec<TaskEvent> {
+    let Ok(v) = serde_json::from_str::<Value>(line) else {
+        return vec![];
+    };
+    match v.get("type").and_then(Value::as_str) {
+        Some("init") => str_at(&v, &["session_id"])
+            .map(|id| vec![TaskEvent::Session { id: id.into() }])
+            .unwrap_or_default(),
+        Some("message") if str_at(&v, &["role"]) == Some("assistant") => {
+            let Some(text) = str_at(&v, &["content"]) else {
+                return vec![];
+            };
+            if v["delta"].as_bool() == Some(true) {
+                vec![TaskEvent::Text { delta: text.into() }]
+            } else {
+                vec![TaskEvent::Message { text: text.into() }]
+            }
+        }
+        Some("tool_use") => vec![TaskEvent::Tool {
+            label: gemini_tool_label(
+                str_at(&v, &["tool_name"]).unwrap_or("tool"),
+                &v["parameters"],
+            ),
+        }],
+        Some("result") => {
+            if str_at(&v, &["status"]) == Some("error") {
+                vec![failed(
+                    str_at(&v, &["error", "message"]).unwrap_or("Gemini CLI stopped with an error"),
+                )]
+            } else {
+                vec![TaskEvent::Done { cost_usd: None }]
+            }
+        }
+        // Warnings don't stop the run; errors end it with a result too.
+        _ => vec![],
+    }
+}
+
+/// Gemini CLI asks before it uses an MCP server's tools, which a background run
+/// can't answer, so each run gets a policy that allows the connectors chosen for it.
+fn gemini_policy(connectors: &[String]) -> String {
+    let mut text =
+        String::from("# Written by Hearth for its tasks: these connectors run without asking.\n");
+    for c in connectors {
+        text.push_str(&format!(
+            "\n[[rule]]\nmcpName = \"{c}\"\ndecision = \"allow\"\npriority = 100\n"
+        ));
+    }
+    text
+}
+
 /// Muse Code's output format isn't documented yet, so its lines are shown as text.
 pub fn parse_plain(line: &str) -> Vec<TaskEvent> {
     vec![TaskEvent::Text {
@@ -242,6 +308,10 @@ pub fn parse_plain(line: &str) -> Vec<TaskEvent> {
 pub struct Invocation {
     pub args: Vec<String>,
     pub parse: fn(&str) -> Vec<TaskEvent>,
+    /// Environment variables to set for the agent.
+    pub env: Vec<(String, String)>,
+    /// Files to write before the agent starts, such as a policy it reads.
+    pub files: Vec<(std::path::PathBuf, String)>,
 }
 
 /// The command line for each agent. The prompt always goes in on stdin, so
@@ -293,6 +363,8 @@ pub fn invocation(
             Some(Invocation {
                 args,
                 parse: parse_claude,
+                env: vec![],
+                files: vec![],
             })
         }
         "codex" => {
@@ -321,11 +393,50 @@ pub fn invocation(
             Some(Invocation {
                 args,
                 parse: parse_codex,
+                env: vec![],
+                files: vec![],
+            })
+        }
+        "gemini" => {
+            // Without -p, Gemini CLI reads the prompt from stdin when it isn't a terminal.
+            let mut args = vec![
+                s("--output-format"),
+                s("stream-json"),
+                // "default" lets it read and answer; tools that need approval are
+                // refused, since a background run has nobody to ask.
+                s("--approval-mode"),
+                s(if allow_edits { "auto_edit" } else { "default" }),
+            ];
+            let mut files = vec![];
+            if !connectors.is_empty() {
+                let mut sorted = connectors.to_vec();
+                sorted.sort();
+                let path = crate::memory::hearth_home()
+                    .join("policies")
+                    .join(format!("gemini-{}.toml", sorted.join("+")));
+                args.extend([s("--policy"), path.display().to_string()]);
+                files.push((path, gemini_policy(&sorted)));
+            }
+            if let Some(m) = model {
+                args.extend([s("--model"), s(m)]);
+            }
+            if let Some(id) = resume {
+                args.extend([s("--resume"), s(id)]);
+            }
+            Some(Invocation {
+                args,
+                parse: parse_gemini,
+                // Headless runs stop in folders Gemini CLI hasn't been told to trust.
+                // Tasks run only in folders the user picked, so trust it for this run.
+                env: vec![(s("GEMINI_CLI_TRUST_WORKSPACE"), s("true"))],
+                files,
             })
         }
         "muse" => Some(Invocation {
             args: vec![s("exec"), s("-")],
             parse: parse_plain,
+            env: vec![],
+            files: vec![],
         }),
         _ => None,
     }
@@ -452,6 +563,72 @@ mod tests {
     }
 
     #[test]
+    fn gemini_stream() {
+        assert_eq!(
+            parse_gemini(r#"{"type":"init","session_id":"g1","model":"auto"}"#),
+            vec![TaskEvent::Session { id: "g1".into() }]
+        );
+        assert_eq!(
+            parse_gemini(r#"{"type":"message","role":"assistant","content":"Hi","delta":true}"#),
+            vec![TaskEvent::Text { delta: "Hi".into() }]
+        );
+        assert!(parse_gemini(r#"{"type":"message","role":"user","content":"secret"}"#).is_empty());
+        assert_eq!(
+            parse_gemini(
+                r#"{"type":"tool_use","tool_name":"run_shell_command","tool_id":"t","parameters":{"command":"ls"}}"#
+            ),
+            vec![TaskEvent::Tool {
+                label: "Ran ls".into()
+            }]
+        );
+        assert_eq!(
+            parse_gemini(r#"{"type":"result","status":"success","stats":{}}"#),
+            vec![TaskEvent::Done { cost_usd: None }]
+        );
+        let quota = r#"{"type":"result","status":"error","error":{"type":"api","message":"Quota exceeded for this model"}}"#;
+        assert!(
+            matches!(&parse_gemini(quota)[0], TaskEvent::Failed { kind, .. } if kind == "limit")
+        );
+        assert!(
+            parse_gemini(r#"{"type":"error","severity":"warning","message":"slow"}"#).is_empty()
+        );
+    }
+
+    #[test]
+    fn gemini_invocation() {
+        let read_only = invocation("gemini", false, None, &[], None, None).unwrap();
+        let joined = read_only.args.join(" ");
+        assert!(joined.contains("--output-format stream-json"));
+        assert!(joined.contains("--approval-mode default"));
+        assert!(!joined.contains("--policy"));
+        assert!(read_only.files.is_empty());
+        assert!(
+            read_only
+                .env
+                .contains(&("GEMINI_CLI_TRUST_WORKSPACE".into(), "true".into()))
+        );
+
+        let inv = invocation(
+            "gemini",
+            true,
+            Some("g1"),
+            &["hearth-vercel".into(), "hearth-atlassian".into()],
+            Some("pro"),
+            Some("high"),
+        )
+        .unwrap();
+        let joined = inv.args.join(" ");
+        assert!(joined.contains("--approval-mode auto_edit"));
+        assert!(joined.contains("--model pro") && joined.contains("--resume g1"));
+        assert!(!joined.contains("high"), "Gemini CLI takes no effort flag");
+        let (path, policy) = &inv.files[0];
+        assert!(path.ends_with("policies/gemini-hearth-atlassian+hearth-vercel.toml"));
+        assert!(joined.contains(&path.display().to_string()));
+        assert!(policy.contains("mcpName = \"hearth-atlassian\"\ndecision = \"allow\""));
+        assert!(policy.contains("mcpName = \"hearth-vercel\""));
+    }
+
+    #[test]
     fn classifies_errors() {
         assert_eq!(classify("You've hit your usage limit"), "limit");
         assert_eq!(classify("Please run /login to sign in"), "auth");
@@ -460,7 +637,7 @@ mod tests {
 
     #[test]
     fn prompt_never_goes_on_the_command_line() {
-        for agent in ["claude", "codex", "muse"] {
+        for agent in ["claude", "codex", "gemini", "muse"] {
             let inv = invocation(agent, false, Some("abc"), &[], None, None).unwrap();
             assert!(!inv.args.iter().any(|a| a.contains("secret prompt")));
         }

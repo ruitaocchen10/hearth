@@ -28,7 +28,7 @@ export const api = {
 };
 
 /** "local" is a model on this Mac, run through Ollama. */
-export type AgentId = "claude" | "codex" | "muse" | "local";
+export type AgentId = "claude" | "codex" | "gemini" | "muse" | "local";
 
 export type FailKind = "limit" | "auth" | "not_installed" | "stopped" | "failed";
 
@@ -64,7 +64,7 @@ export type Model = {
   defaultEffort: string | null;
 };
 
-export type ModelCatalog = { claude: Model[]; codex: Model[]; local?: Model[] };
+export type ModelCatalog = { claude: Model[]; codex: Model[]; gemini: Model[]; local?: Model[] };
 
 export const modelsApi = {
   list: () => invoke<ModelCatalog>("list_models"),

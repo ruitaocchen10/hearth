@@ -17,7 +17,7 @@ Spaces aren't built for any one use. A social media space, a workout space, a jo
 | **Memory** | What the space has learned: decisions, facts, what worked. By default agents add to it themselves; a space can switch to "agents suggest, you add". You can edit or remove anything. | `files/MEMORY.md` |
 | **Files** | Reference material and work in progress. It's also the folder tasks run in. | `files/` |
 | **Connectors** | Which of your signed-in connectors this space can use. A space gets none until you turn them on. | `space.json` |
-| **Default agent** | Which agent and model the space's tasks use unless you pick another (Claude Code, Codex, Muse or Auto). | `space.json` |
+| **Default agent** | Which agent and model the space's tasks use unless you pick another (Claude Code, Codex, Gemini CLI, Muse, a local model or Auto). | `space.json` |
 | **Scheduled jobs** | Prompts that run on a schedule inside the space, such as "every weekday at 8am, draft three posts from this week's notes". | `space.json` |
 | **History** | Every task run in the space, saved so you can reopen it. | `history/` |
 
@@ -40,9 +40,9 @@ Everything is plain files you can open, back up or put in git.
 
 ## How it fits what Hearth does today
 
-- **Instructions and memory reach the agents through files they already read.** A task in a space runs with `files/` as its folder. Before it starts, Hearth writes the space's instructions, and how to use its memory, into `files/CLAUDE.md` and `files/AGENTS.md` inside a marked block (`<!-- hearth:space:start -->`). Claude Code and Codex read those as project instructions on their own, on top of your global files, so agents need no special handling and nothing global changes.
+- **Instructions and memory reach the agents through files they already read.** A task in a space runs with `files/` as its folder. Before it starts, Hearth writes the space's instructions, and how to use its memory, into `files/CLAUDE.md`, `files/AGENTS.md` and `files/GEMINI.md` inside a marked block (`<!-- hearth:space:start -->`). Claude Code, Codex and Gemini CLI read those as project instructions on their own, on top of your global files, so agents need no special handling and nothing global changes.
 - **Memory is a file in the space's folder.** The block tells agents to read `MEMORY.md` and, in the default mode, to add short bullets to it. An agent can only write it when the task has "Can edit files" on. In suggest mode, agents end their answer with "Memory suggestions" and leave the file alone.
-- **Connectors stay signed in once.** A space only decides which ones its tasks may use. Today `entries_for(agent)` picks the connectors switched on for an agent. In a space that becomes: switched on for the agent *and* allowed in the space. Claude Code's run already allows tools by name (`--allowedTools`). Codex and Muse need checking (see Open questions).
+- **Connectors stay signed in once.** A space only decides which ones its tasks may use. Today `entries_for(agent)` picks the connectors switched on for an agent. In a space that becomes: switched on for the agent *and* allowed in the space. Claude Code's run already allows tools by name (`--allowedTools`); a Gemini CLI run gets a policy file (`--policy`) that allows just those servers. Codex and Muse need checking (see Open questions).
 - **Tasks keep working as they do now.** "New task" outside any space works as today. Inside a space it uses the space's folder, agent and connectors.
 - **History.** Spaces need saved history, which is already the first item under "Next" in the README. Build it for all tasks, store it per space, and keep tasks run outside any space in `~/Hearth/history/`.
 

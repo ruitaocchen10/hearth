@@ -140,7 +140,7 @@ export function MemoryPage({ agents }: { agents: AgentStatus[] | null }) {
                       {r.agent} · {r.status === "skipped" || r.status === "error" ? r.detail : fileName(r.path)}
                     </span>
                   ))
-                : <span className="muted">Syncs to Claude Code and Codex when you edit</span>}
+                : <span className="muted">Syncs to Claude Code, Codex and Gemini CLI when you edit</span>}
               {muse && (
                 <span className="tag tag--gray">Muse Code · {muse.installed ? "support coming" : "not installed"}</span>
               )}

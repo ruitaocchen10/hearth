@@ -21,6 +21,7 @@ const AGENT_CHOICES: { id: AgentId | "auto"; label: string }[] = [
   { id: "auto", label: "Auto" },
   { id: "claude", label: AGENT_NAMES.claude },
   { id: "codex", label: AGENT_NAMES.codex },
+  { id: "gemini", label: AGENT_NAMES.gemini },
   { id: "muse", label: AGENT_NAMES.muse },
   { id: "local", label: AGENT_NAMES.local },
 ];

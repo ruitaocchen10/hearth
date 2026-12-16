@@ -39,6 +39,7 @@ const CHOICES: { id: Choice; label: string; note: (a: AgentStatus[]) => string }
   { id: "auto", label: "Auto", note: () => "Coding to Codex, everything else to Claude Code" },
   { id: "claude", label: "Claude Code", note: (a) => installedNote(a, "claude", "Your Claude subscription") },
   { id: "codex", label: "Codex", note: (a) => installedNote(a, "codex", "Your ChatGPT sign-in") },
+  { id: "gemini", label: "Gemini CLI", note: (a) => installedNote(a, "gemini", "Your Google sign-in") },
   { id: "muse", label: "Muse Code", note: (a) => installedNote(a, "muse", "Your Meta developer account") },
   {
     id: "local",
@@ -174,7 +175,7 @@ export function TaskPage({
             </button>
           ))}
           <div className="menu__settings">
-            {(choice === "claude" || choice === "codex" || choice === "local") && (
+            {(choice === "claude" || choice === "codex" || choice === "gemini" || choice === "local") && (
               <ModelRow catalog={catalog} target={{ agent: choice, ...prefs[choice] }} onChange={(t) => setPrefs(t.agent, t.model, t.effort)} />
             )}
             {choice === "auto" &&
@@ -283,7 +284,7 @@ export function TaskPage({
                     key={run.id}
                     run={run}
                     compare={turn.runs.length > 1}
-                    alternatives={(["claude", "codex"] as AgentId[]).filter(
+                    alternatives={(["claude", "codex", "gemini"] as AgentId[]).filter(
                       (a) => !used.has(a) && agents.some((x) => x.id === a && x.installed),
                     )}
                     catalog={catalog}
@@ -412,9 +413,12 @@ function toolSummary(tools: string[]) {
   return tools.length === 1 ? tools[0] : `${tools.length} steps: ${tools.slice(0, 2).join(", ")}${tools.length > 2 ? "…" : ""}`;
 }
 
+/** What to run in Terminal to sign in to each agent. */
+const SIGN_IN: Partial<Record<AgentId, string>> = { claude: "claude", codex: "codex login", gemini: "gemini", muse: "muse" };
+
 function FailureView({ kind, message, agent }: { kind: string; message: string; agent: AgentId }) {
   const name = AGENT_NAMES[agent];
-  const plan = agent === "claude" ? "Claude" : agent === "codex" ? "ChatGPT" : "Meta";
+  const plan = agent === "claude" ? "Claude" : agent === "codex" ? "ChatGPT" : agent === "gemini" ? "Google" : "Meta";
   if (agent === "local" && kind === "not_installed") {
     return (
       <div className="failure" role="alert">
@@ -430,7 +434,7 @@ function FailureView({ kind, message, agent }: { kind: string; message: string; 
     : kind === "stopped" ? "Stopped."
     : `${name} stopped with an error.`;
   const hint =
-    kind === "auth" ? `Open Terminal and run \`${agent === "claude" ? "claude" : agent === "codex" ? "codex login" : "muse"}\` to sign in.` : null;
+    kind === "auth" ? `Open Terminal and run \`${SIGN_IN[agent] ?? agent}\` to sign in.` : null;
   return (
     <div className={kind === "stopped" ? "failure failure--quiet" : "failure"} role={kind === "stopped" ? undefined : "alert"}>
       <strong>{headline}</strong>
@@ -454,6 +458,7 @@ function ModelRow({ catalog, target, onChange, showAgent, pickAgent }: {
   const efforts = effortsFor(catalog, target.agent, target.model);
   const defaultModel =
     target.agent === "codex" ? "Default (your Codex setting)"
+    : target.agent === "gemini" ? "Default (your Gemini CLI setting)"
     : target.agent === "local" ? (models[0] ? `Default (${models[0].label})` : "Default (first downloaded model)")
     : "Default (your Claude setting)";
   return (
@@ -469,6 +474,7 @@ function ModelRow({ catalog, target, onChange, showAgent, pickAgent }: {
         >
           <option value="claude">Claude Code</option>
           <option value="codex">Codex</option>
+          <option value="gemini">Gemini CLI</option>
           <option value="local">Local model</option>
         </select>
       ) : showAgent ? (

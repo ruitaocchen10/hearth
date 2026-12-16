@@ -12,7 +12,7 @@ export type Proposal = {
 export type ProposalStatus = "applied" | "discarded";
 
 const BLOCK = /```hearth-space[^\n]*\n([\s\S]*?)```/g;
-const AGENTS = ["auto", "claude", "codex", "muse", "local"];
+const AGENTS = ["auto", "claude", "codex", "gemini", "muse", "local"];
 
 /** Keeps only the keys Hearth knows, with values of the right shape. Anything else is dropped. */
 function clean(raw: unknown): Proposal | null {
@@ -45,7 +45,7 @@ export function extractProposals(text: string): { text: string; proposals: Propo
   return { text: proposals.length ? rest.trimEnd() : text, proposals };
 }
 
-const AGENT_LABELS: Record<string, string> = { auto: "Auto", claude: "Claude Code", codex: "Codex", muse: "Muse Code", local: "Local model" };
+const AGENT_LABELS: Record<string, string> = { auto: "Auto", claude: "Claude Code", codex: "Codex", gemini: "Gemini CLI", muse: "Muse Code", local: "Local model" };
 const MODE_LABELS: Record<MemoryMode, string> = { direct: "Agents add to it", suggest: "Agents suggest, you add" };
 
 export type ChangeLine = { label: string; detail: string; long?: string };

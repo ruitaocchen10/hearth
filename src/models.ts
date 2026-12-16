@@ -8,6 +8,7 @@ export type Prefs = Record<AgentId, { model: string | null; effort: string | nul
 const DEFAULT_PREFS: Prefs = {
   claude: { model: null, effort: null },
   codex: { model: null, effort: null },
+  gemini: { model: null, effort: null },
   muse: { model: null, effort: null },
   local: { model: null, effort: null },
 };
@@ -21,6 +22,7 @@ const DEFAULT_COMPARE: [Target, Target] = [
 export const GENERIC_EFFORTS: Record<AgentId, string[]> = {
   claude: ["low", "medium", "high", "xhigh", "max"],
   codex: ["low", "medium", "high", "xhigh", "max"],
+  gemini: [],
   muse: [],
   local: [],
 };
@@ -62,6 +64,7 @@ export function modelsFor(catalog: ModelCatalog | null, agent: AgentId): Model[]
   if (!catalog) return [];
   if (agent === "claude") return catalog.claude;
   if (agent === "codex") return catalog.codex;
+  if (agent === "gemini") return catalog.gemini ?? [];
   if (agent === "local") return catalog.local ?? [];
   return [];
 }

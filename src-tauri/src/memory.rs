@@ -130,6 +130,12 @@ pub fn sync_targets() -> Vec<SyncTarget> {
         _ => codex_dir.join("AGENTS.md"),
     };
 
+    // Gemini CLI keeps its config in `.gemini` under GEMINI_CLI_HOME, or your home folder.
+    let gemini_dir = std::env::var_os("GEMINI_CLI_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home.clone())
+        .join(".gemini");
+
     vec![
         SyncTarget {
             agent: "Claude Code".into(),
@@ -140,6 +146,11 @@ pub fn sync_targets() -> Vec<SyncTarget> {
             agent: "Codex".into(),
             path: codex_file,
             available: codex_dir.is_dir(),
+        },
+        SyncTarget {
+            agent: "Gemini CLI".into(),
+            path: gemini_dir.join("GEMINI.md"),
+            available: gemini_dir.is_dir(),
         },
     ]
 }
