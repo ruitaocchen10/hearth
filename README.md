@@ -37,7 +37,7 @@ cd hearth
 npm run install-app
 ```
 
-This builds `Hearth.app` with its sign-in helper inside, quits Hearth if it's open, and puts the new copy in `/Applications`. Open it from Applications or Spotlight.
+This builds `Hearth.app` with its sign-in helper inside, quits Hearth if it's open, and puts the new copy in `/Applications`, or in `~/Applications` if your Mac account isn't an administrator. Open it from Applications or Spotlight.
 
 **First launch**
 - Hearth makes `~/Hearth` for your personal context (memory.md), spaces, task history and connector list. Sign-ins for connectors go in your Keychain.
