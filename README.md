@@ -12,7 +12,8 @@ A local desktop app (Tauri + React) that gives all your AI agents the same memor
   Nothing goes anywhere while the page still holds only the starter template.
 - **Tasks.** Send a prompt to Claude Code (`claude -p`), Codex (`codex exec`), Gemini CLI (`gemini --output-format stream-json`) or Muse Code (`muse exec`, untested), each on your own sign-in. Pick an agent, let Auto choose (coding goes to Codex, everything else to Claude Code), or Compare two side by side. Answers stream in; replies continue the same agent session. Tasks run in `~/Hearth/workspace` or a folder you pick, read-only unless you tick "Can edit files". When an agent hits its plan's usage limit, Hearth says so and offers to send the task to another agent.
 - **Connectors.** Sign in once in Hearth to a service's official MCP server (Atlassian, Vercel, Figma, Supabase, Linear, Notion, Sentry, or any server that supports MCP sign-in). `hearth-mcp` keeps the tokens in your Keychain and is what each agent runs: Hearth adds a `hearth-<id>` entry to Claude Code, Codex and Gemini CLI with their own `mcp add` commands, and to the MCP config files of Cursor, Claude Desktop, Windsurf and VS Code when you tick them, so no config ever holds a token. GitHub isn't supported yet: it only accepts apps registered in advance.
-- **Spaces.** Projects with their own instructions, memory, folder, connectors and default agent (`~/Hearth/spaces/`). Tasks in a space run in its folder, and Hearth writes the instructions into `CLAUDE.md`, `AGENTS.md` and `GEMINI.md` there. See [docs/spaces.md](docs/spaces.md).
+- **Spaces.** Projects with their own instructions, memory, folder, connectors, default agent and scheduled jobs (`~/Hearth/spaces/`). Tasks in a space run in its folder, and Hearth writes the instructions into `CLAUDE.md`, `AGENTS.md` and `GEMINI.md` there. See [docs/spaces.md](docs/spaces.md).
+- **Scheduled jobs.** Prompts that run in a space every day, on weekdays, weekly or every few hours, while Hearth is open (closing its window keeps it running). Runs missed while the Mac slept run once when Hearth opens, if they're recent enough. Each run is a conversation you can open and reply to.
 - **Local models.** Pick "Local model" to run a task on a model downloaded to [Ollama](https://ollama.com) on your Mac. Hearth talks to Ollama directly (no Codex or other CLI in between), so the prompt, your memory and your files never leave the machine. The model can list, read and search files in the task's folder, and write them when "Can edit files" is on; connectors aren't available to it. See [docs/local-models.md](docs/local-models.md).
 - **Task history.** Every task is saved and comes back when Hearth reopens: in its space's `history/`, or `~/Hearth/history/`.
 - **Agent detection.** Finds `claude`, `codex`, `gemini` and `muse` using your login shell's PATH, and checks whether Ollama is running.
@@ -59,7 +60,7 @@ npm run install-app
 
 ## Next
 
-1. Scheduled jobs in spaces, with catch-up when Hearth opens after a missed run.
+1. Images and video: attach them to prompts, and see the ones agents make.
 2. GitHub, through a registered GitHub app or a token.
 3. Muse Code: memory sync and connectors, once its config files are confirmed.
 4. Sign and notarize the app, so it can be downloaded without building, and update itself.

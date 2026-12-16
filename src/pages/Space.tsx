@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import { connectorsApi, spacesApi, type AgentId, type Connector, type Space, type SpaceDoc } from "../api";
 import { AGENT_NAMES, type Conversation } from "../conversations";
 import { Icon } from "../components/Icon";
+import { Jobs } from "../components/Jobs";
 
 const SAVE_DELAY_MS = 700;
 
@@ -103,10 +104,12 @@ export function SpacePage({ space, conversations, composer, onChange, onDeleted,
 
           {composer}
           <p className="muted small space-hint">
-            You can set up the space by asking, too: “use Codex by default here”, “only allow Notion”, or “add to the instructions: keep answers short”. Hearth shows each change for you to apply.
+            You can set up the space by asking, too: “use Codex by default here”, “only allow Notion”, or “every Monday at 9, summarize last week's notes”. Hearth shows each change for you to apply.
           </p>
 
           {error && <div className="alert" role="alert">{error}</div>}
+
+          <Jobs space={space} conversations={conversations} onChange={onChange} onOpenTask={onOpenTask} />
 
           <h2 className="section-title">Conversations</h2>
           {tasks.length === 0 ? (
@@ -118,6 +121,7 @@ export function SpacePage({ space, conversations, composer, onChange, onDeleted,
                   <button className="list__item" onClick={() => onOpenTask(t.id)}>
                     {running(t) && <span className="dot dot--busy" aria-label="Running" />}
                     <span className="nav__text">{t.title}</span>
+                    {t.job && <span className="tag tag--gray">Scheduled</span>}
                     <span className="muted small">{t.turns.length === 1 ? "1 message" : `${t.turns.length} messages`}</span>
                     {t.createdAt > 0 && <span className="muted small">{new Date(t.createdAt).toLocaleDateString()}</span>}
                   </button>

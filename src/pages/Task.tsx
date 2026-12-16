@@ -539,7 +539,7 @@ function ProposalCard({ proposal, setup, status, onApply, onDiscard }: {
   // Once handled, the space may already match, so name what the change covered instead.
   if (status) {
     const KEYS: Record<string, string> = {
-      defaultAgent: "default agent", connectors: "connectors", memoryMode: "memory setting", instructions: "instructions", memoryAdd: "memory",
+      defaultAgent: "default agent", connectors: "connectors", memoryMode: "memory setting", instructions: "instructions", memoryAdd: "memory", jobAdd: "scheduled jobs",
     };
     const covered = Object.keys(proposal).map((k) => KEYS[k]).join(", ");
     return (
@@ -569,8 +569,8 @@ function ProposalCard({ proposal, setup, status, onApply, onDiscard }: {
         {status === "discarded" && <span className="tag">Discarded</span>}
       </header>
       <dl className="proposal__lines">
-        {lines.map((l) => (
-          <div key={l.label} className="proposal__line">
+        {lines.map((l, i) => (
+          <div key={`${i}-${l.label}`} className="proposal__line">
             <dt>{l.label}</dt>
             <dd>
               {l.detail}

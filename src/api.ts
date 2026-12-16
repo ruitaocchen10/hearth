@@ -145,6 +145,38 @@ export const connectorsApi = {
 
 export type MemoryMode = "direct" | "suggest";
 
+/** When a job runs, in local time. `day` 0 is Monday. */
+export type Schedule =
+  | { every: "day"; time: string }
+  | { every: "weekdays"; time: string }
+  | { every: "week"; day: number; time: string }
+  | { every: "hours"; hours: number };
+
+export type Job = {
+  id: string;
+  name: string;
+  prompt: string;
+  schedule: Schedule;
+  /** null uses the space's default agent. */
+  agent: AgentId | "auto" | null;
+  model: string | null;
+  allowEdits: boolean;
+  enabled: boolean;
+  /** How late a missed run may still start: null always, 0 never. */
+  catchUpHours: number | null;
+  createdAt: number;
+};
+
+export type JobStatus = {
+  id: string;
+  handled: number | null;
+  status: "running" | "done" | "failed" | "skipped" | null;
+  lastRunAt: number | null;
+  conversationId: string | null;
+  message: string | null;
+  nextAt: number | null;
+};
+
 export type Space = {
   id: string;
   name: string;
@@ -154,6 +186,7 @@ export type Space = {
   connectors: string[];
   memoryMode: MemoryMode;
   createdAt: number;
+  jobs: Job[];
 };
 
 export type SpaceDoc = "instructions" | "memory";
@@ -166,6 +199,12 @@ export const spacesApi = {
   readDoc: (id: string, doc: SpaceDoc) => invoke<string>("read_space_doc", { id, doc }),
   saveDoc: (id: string, doc: SpaceDoc, content: string) => invoke<void>("save_space_doc", { id, doc, content }),
   folder: (id: string) => invoke<string>("space_folder", { id }),
+};
+
+export const jobsApi = {
+  status: (spaceId: string) => invoke<JobStatus[]>("job_status", { spaceId }),
+  /** Runs a job now, outside its schedule. Resolves to the conversation's id. */
+  runNow: (spaceId: string, jobId: string) => invoke<string>("run_job_now", { spaceId, jobId }),
 };
 
 export const historyApi = {

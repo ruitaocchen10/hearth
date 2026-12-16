@@ -4,7 +4,8 @@
 //! Each space is a folder in `~/Hearth/spaces/<id>/`:
 //!
 //! ```text
-//! space.json        name, default agent, connectors, memory mode
+//! space.json        name, default agent, connectors, memory mode, scheduled jobs
+//! jobs-state.json   when each job last ran (see jobs.rs)
 //! instructions.md   how agents should work here; the user's own text
 //! files/            tasks run here
 //!   MEMORY.md       what the space has learned
@@ -58,6 +59,9 @@ pub struct Space {
     pub memory_mode: MemoryMode,
     #[serde(default)]
     pub created_at: u64,
+    /// Prompts that run on a schedule in this space.
+    #[serde(default)]
+    pub jobs: Vec<crate::jobs::Job>,
 }
 
 pub fn spaces_dir() -> PathBuf {
@@ -83,6 +87,15 @@ fn dir(id: &str) -> Result<PathBuf, String> {
         return Err("That space no longer exists".into());
     }
     Ok(d)
+}
+
+/// The space's own folder, `~/Hearth/spaces/<id>`.
+pub fn space_dir(id: &str) -> Result<PathBuf, String> {
+    dir(id)
+}
+
+pub fn read(id: &str) -> Result<Space, String> {
+    read_space(&dir(id)?).ok_or_else(|| "Could not read the space".into())
 }
 
 pub fn files_dir(id: &str) -> Result<PathBuf, String> {
@@ -164,6 +177,7 @@ pub fn create(name: &str) -> Result<Space, String> {
         connectors: vec![],
         memory_mode: MemoryMode::Direct,
         created_at: now(),
+        jobs: vec![],
     };
     write_space(&space)?;
     Ok(space)
@@ -177,11 +191,18 @@ pub fn update(space: Space) -> Result<Space, String> {
     if name.is_empty() {
         return Err("Give the space a name".into());
     }
-    let next = Space {
+    crate::jobs::validate(&space.jobs)?;
+    let mut next = Space {
         name: name.to_string(),
         created_at: current.created_at,
         ..space
     };
+    // A job counts from when it was made, so it doesn't fire for a time already past.
+    for j in &mut next.jobs {
+        if j.created_at == 0 {
+            j.created_at = now();
+        }
+    }
     write_space(&next)?;
     Ok(next)
 }
@@ -268,6 +289,22 @@ pub fn block(space: &Space, instructions: &str, available: &[(String, String)]) 
             .collect::<Vec<_>>()
             .join(", ")
     };
+    let jobs = if space.jobs.is_empty() {
+        "none".to_string()
+    } else {
+        space
+            .jobs
+            .iter()
+            .map(|j| {
+                format!(
+                    "\n  - {}{}: {}",
+                    j.name,
+                    if j.enabled { "" } else { " (paused)" },
+                    serde_json::to_string(&j.schedule).unwrap_or_default()
+                )
+            })
+            .collect()
+    };
     format!(
         r#"# Space: {name}
 
@@ -287,6 +324,7 @@ You're working in a Hearth space: a project with its own instructions and memory
 - Connectors allowed here: {allowed}
 - Connectors set up in Hearth: {all}
 - Memory: {mode}
+- Scheduled jobs: {jobs}
 
 Don't edit CLAUDE.md, AGENTS.md, GEMINI.md or Hearth's settings files to change this. When the user asks to change how this space is set up, or you're proposing memory additions, end your answer with one fenced block in this exact form, including only the keys that change:
 
@@ -295,8 +333,13 @@ Don't edit CLAUDE.md, AGENTS.md, GEMINI.md or Hearth's settings files to change 
  "connectors": ["<every connector id that should be allowed, from the list above>"],
  "memoryMode": "direct" | "suggest",
  "instructions": "<the complete new instructions>",
- "memoryAdd": ["<a short bullet to add to MEMORY.md>"]}}
+ "memoryAdd": ["<a short bullet to add to MEMORY.md>"],
+ "jobAdd": [{{"name": "<short name>", "prompt": "<what the agent should do each time, written as a complete request>",
+   "schedule": {{"every": "day", "time": "08:00"}} | {{"every": "weekdays", "time": "08:00"}} | {{"every": "week", "day": 0, "time": "09:00"}} | {{"every": "hours", "hours": 3}},
+   "allowEdits": true | false}}]}}
 ```
+
+`jobAdd` adds scheduled jobs, which run in this space on the user's Mac while Hearth is open. Times are 24-hour local time; `day` 0 is Monday. A job that should save its work to files here needs `"allowEdits": true`.
 
 Hearth shows it to the user as a change they can apply or discard, so say in plain words what you're proposing too. Nothing changes until they apply it."#,
         name = space.name,
@@ -499,6 +542,7 @@ mod tests {
             connectors: vec!["notion".into()],
             memory_mode: MemoryMode::Direct,
             created_at: 0,
+            jobs: vec![],
         };
         let available = vec![
             ("notion".to_string(), "Notion".to_string()),

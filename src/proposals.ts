@@ -1,4 +1,5 @@
-import { spacesApi, type AgentId, type Connector, type MemoryMode, type Space } from "./api";
+import { spacesApi, type AgentId, type Connector, type MemoryMode, type Schedule, type Space } from "./api";
+import { cleanSchedule, newJob, scheduleLabel } from "./jobs";
 
 /** A change to a space's setup that an agent proposed in a ```hearth-space block. */
 export type Proposal = {
@@ -7,6 +8,7 @@ export type Proposal = {
   memoryMode?: MemoryMode;
   instructions?: string;
   memoryAdd?: string[];
+  jobAdd?: { name: string; prompt: string; schedule: Schedule; allowEdits: boolean }[];
 };
 
 export type ProposalStatus = "applied" | "discarded";
@@ -26,6 +28,16 @@ function clean(raw: unknown): Proposal | null {
   if (Array.isArray(r.memoryAdd)) {
     const lines = r.memoryAdd.filter((m): m is string => typeof m === "string" && m.trim() !== "").map((m) => m.trim());
     if (lines.length) p.memoryAdd = lines;
+  }
+  if (Array.isArray(r.jobAdd)) {
+    const jobs = r.jobAdd.flatMap((j) => {
+      if (!j || typeof j !== "object") return [];
+      const o = j as Record<string, unknown>;
+      const schedule = cleanSchedule(o.schedule);
+      if (typeof o.name !== "string" || !o.name.trim() || typeof o.prompt !== "string" || !o.prompt.trim() || !schedule) return [];
+      return [{ name: o.name.trim(), prompt: o.prompt.trim(), schedule, allowEdits: o.allowEdits === true }];
+    });
+    if (jobs.length) p.jobAdd = jobs;
   }
   return Object.keys(p).length ? p : null;
 }
@@ -77,6 +89,13 @@ export function describe(p: Proposal, space: Space, connectors: Connector[]): { 
   if (p.memoryAdd) {
     lines.push({ label: "Add to memory", detail: p.memoryAdd.length === 1 ? p.memoryAdd[0] : `${p.memoryAdd.length} entries`, long: p.memoryAdd.length > 1 ? p.memoryAdd.map((m) => `- ${m}`).join("\n") : undefined });
   }
+  for (const j of p.jobAdd ?? []) {
+    lines.push({
+      label: "Scheduled job",
+      detail: `${j.name}: ${scheduleLabel(j.schedule).toLowerCase()}${j.allowEdits ? ", can edit files" : ""}`,
+      long: j.prompt,
+    });
+  }
   return { lines, unknown };
 }
 
@@ -89,6 +108,7 @@ export async function applyProposal(p: Proposal, space: Space, connectors: Conne
     defaultAgent: p.defaultAgent ?? space.defaultAgent,
     connectors: p.connectors ? p.connectors.filter((c) => known.has(c)) : space.connectors,
     memoryMode: p.memoryMode ?? space.memoryMode,
+    jobs: [...space.jobs, ...(p.jobAdd ?? []).map((j) => ({ ...newJob(), ...j }))],
   };
   if (JSON.stringify(next) !== JSON.stringify(space)) saved = await spacesApi.update(next);
   if (p.instructions !== undefined) await spacesApi.saveDoc(space.id, "instructions", p.instructions.trim() + "\n");
