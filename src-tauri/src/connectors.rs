@@ -3,6 +3,9 @@
 //! Each agent gets one entry per connector, `hearth-<id>`, which runs
 //! `~/Hearth/bin/hearth-mcp serve <id>`. Tokens never appear in an agent's
 //! config: hearth-mcp reads them from the Keychain when the agent starts it.
+//!
+//! Apps that aren't agent CLIs (Cursor, Claude Desktop, Windsurf, VS Code) get
+//! the same entries in their MCP config files, through `apps`.
 
 use crate::memory::{hearth_home, write_atomic};
 use serde::{Deserialize, Serialize};
@@ -18,7 +21,7 @@ pub struct Connector {
     pub id: String,
     pub name: String,
     pub url: String,
-    /// Agent id ("claude", "codex") → switched on.
+    /// Agent or app id ("claude", "codex", "cursor") → switched on.
     #[serde(default)]
     pub agents: BTreeMap<String, bool>,
 }
@@ -119,7 +122,7 @@ fn bundled_bin() -> PathBuf {
 }
 
 /// Copies hearth-mcp into ~/Hearth/bin when it's missing or out of date.
-fn install() -> Result<PathBuf, String> {
+pub fn install() -> Result<PathBuf, String> {
     let src = bundled_bin();
     let dest = installed_bin();
     let new = match fs::read(&src) {
@@ -361,6 +364,10 @@ pub fn set_agent(id: &str, agent: &str, on: bool) -> Result<(), String> {
                 )
                 .map_err(|e| format!("Gemini CLI didn't accept the connector: {e}"))?;
             }
+        }
+        app if crate::apps::is_app(app) => {
+            let target = crate::apps::find(app).expect("checked by is_app");
+            crate::apps::set_entry(&target, &name, on.then_some(&["serve", id][..]))?;
         }
         _ => return Err(format!("Hearth can't add connectors to {agent} yet.")),
     }

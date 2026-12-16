@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { api, localApi, localCatalog, modelsApi, spacesApi, tasksApi, type AgentStatus, type ModelCatalog, type Space } from "./api";
 import { useConversations } from "./conversations";
 import { Sidebar, type Page } from "./components/Sidebar";
-import { MemoryPage } from "./pages/Memory";
+import { ContextPage } from "./pages/Context";
 import { TaskPage } from "./pages/Task";
 import { ConnectorsPage } from "./pages/Connectors";
 import { SpacePage } from "./pages/Space";
@@ -140,7 +140,7 @@ export default function App() {
           onOpenTask={openTask}
         />
       )}
-      {page === "memory" && <MemoryPage agents={agents} />}
+      {page === "memory" && <ContextPage />}
       {page === "connectors" && <ConnectorsPage agents={agents ?? []} />}
     </div>
   );

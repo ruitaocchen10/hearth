@@ -1,4 +1,5 @@
 mod agents;
+mod apps;
 mod connectors;
 mod local;
 mod memory;
@@ -21,6 +22,12 @@ struct BackedUp(Mutex<HashSet<PathBuf>>);
 struct MemoryFile {
     path: String,
     content: String,
+    /// Still the starter template, so nothing is copied anywhere yet.
+    template: bool,
+}
+
+fn is_template(content: &str) -> bool {
+    content.trim() == memory::TEMPLATE.trim()
 }
 
 #[tauri::command]
@@ -28,20 +35,33 @@ fn read_memory() -> Result<MemoryFile, String> {
     let content = memory::read_memory().map_err(|e| format!("Could not read memory.md: {e}"))?;
     Ok(MemoryFile {
         path: memory::memory_path().display().to_string(),
+        template: is_template(&content),
         content,
     })
 }
 
+/// Saves memory.md and says whether it's still the starter template.
 #[tauri::command]
-fn save_memory(content: String) -> Result<(), String> {
-    memory::write_memory(&content).map_err(|e| format!("Could not save memory.md: {e}"))
+fn save_memory(content: String) -> Result<bool, String> {
+    memory::write_memory(&content).map_err(|e| format!("Could not save memory.md: {e}"))?;
+    Ok(is_template(&content))
 }
 
 fn do_sync(state: &BackedUp) -> Result<Vec<memory::SyncResult>, String> {
     let content = memory::read_memory().map_err(|e| format!("Could not read memory.md: {e}"))?;
-    if content.trim() == memory::TEMPLATE.trim() {
-        // Don't copy a page of blanks into every agent.
-        return Err("Fill in memory.md before syncing it.".into());
+    if is_template(&content) {
+        // Don't copy a page of blanks into every agent; list where it will go instead.
+        return Ok(memory::sync_targets()
+            .into_iter()
+            .map(|t| memory::SyncResult {
+                agent: t.agent,
+                path: t.path.display().to_string(),
+                status: "skipped".into(),
+                detail: Some("Waiting for you to write it".into()),
+                backup: None,
+                custom: t.custom,
+            })
+            .collect());
     }
     let mut backed_up = state
         .0
@@ -209,6 +229,32 @@ async fn remove_connector(id: String) -> Result<(), String> {
     blocking(move || connectors::remove(&id)).await
 }
 
+/// Apps that reach the personal context over MCP: Cursor, Claude Desktop, Windsurf, VS Code.
+#[tauri::command]
+async fn list_apps() -> Result<Vec<apps::AppView>, String> {
+    blocking(|| Ok(apps::list())).await
+}
+
+#[tauri::command]
+async fn set_app_context(id: String, on: bool) -> Result<(), String> {
+    blocking(move || apps::set_context(&id, on)).await
+}
+
+/// Adds a file the personal context is copied into, and copies it there now.
+#[tauri::command]
+fn add_context_file(
+    state: tauri::State<BackedUp>,
+    path: String,
+) -> Result<Vec<memory::SyncResult>, String> {
+    memory::add_custom_file(&path)?;
+    do_sync(&state)
+}
+
+#[tauri::command]
+fn remove_context_file(path: String) -> Result<(), String> {
+    memory::remove_custom_file(&path)
+}
+
 #[tauri::command]
 fn list_spaces() -> Vec<spaces::Space> {
     spaces::list()
@@ -285,6 +331,10 @@ pub fn run() {
             sign_in_connector,
             set_connector_agent,
             remove_connector,
+            list_apps,
+            set_app_context,
+            add_context_file,
+            remove_context_file,
             list_spaces,
             create_space,
             update_space,

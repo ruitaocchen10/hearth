@@ -109,6 +109,106 @@ pub struct SyncTarget {
     pub path: PathBuf,
     /// The agent's config folder exists, so the agent has been set up on this Mac.
     pub available: bool,
+    /// A file the user added themselves, rather than one Hearth knows.
+    pub custom: bool,
+}
+
+/* ---------- files the user adds ---------- */
+
+fn custom_files_path() -> PathBuf {
+    hearth_home().join("context-files.json")
+}
+
+/// Other files the personal context is copied into, such as a project's
+/// `.github/copilot-instructions.md`, kept in `~/Hearth/context-files.json`.
+pub fn custom_files() -> Vec<PathBuf> {
+    fs::read_to_string(custom_files_path())
+        .ok()
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        .and_then(|v| v.get("files").cloned())
+        .and_then(|v| serde_json::from_value::<Vec<PathBuf>>(v).ok())
+        .unwrap_or_default()
+}
+
+fn save_custom_files(files: &[PathBuf]) -> io::Result<()> {
+    let text = serde_json::to_string_pretty(&serde_json::json!({ "files": files }))
+        .map_err(io::Error::other)?;
+    write_atomic(&custom_files_path(), &text)
+}
+
+/// `~/x` and absolute paths only: a relative path would depend on where Hearth started.
+fn expand(path: &str) -> Result<PathBuf, String> {
+    let path = path.trim();
+    let p = if let Some(rest) = path.strip_prefix("~/") {
+        home_dir().join(rest)
+    } else {
+        PathBuf::from(path)
+    };
+    if !p.is_absolute() {
+        return Err("Use a full path, starting with / or ~/".into());
+    }
+    if p.is_dir() {
+        return Err("That's a folder. Name the file inside it, such as AGENTS.md.".into());
+    }
+    if p.starts_with(hearth_home()) {
+        return Err("That file is inside Hearth's own folder.".into());
+    }
+    Ok(p)
+}
+
+pub fn add_custom_file(path: &str) -> Result<PathBuf, String> {
+    let p = expand(path)?;
+    if !p.parent().is_some_and(Path::is_dir) {
+        return Err(format!(
+            "The folder {} doesn't exist.",
+            p.parent().map(|d| d.display().to_string()).unwrap_or_default()
+        ));
+    }
+    let mut files = custom_files();
+    let known = sync_targets().iter().any(|t| !t.custom && t.path == p);
+    if known {
+        return Err("Hearth already keeps that file up to date.".into());
+    }
+    if !files.contains(&p) {
+        files.push(p.clone());
+        save_custom_files(&files).map_err(|e| format!("Could not save the list: {e}"))?;
+    }
+    Ok(p)
+}
+
+/// Stops copying into the file and takes Hearth's block out of it; the rest stays.
+pub fn remove_custom_file(path: &str) -> Result<(), String> {
+    let p = PathBuf::from(path);
+    let mut files = custom_files();
+    files.retain(|f| f != &p);
+    save_custom_files(&files).map_err(|e| format!("Could not save the list: {e}"))?;
+    match fs::read_to_string(&p) {
+        Ok(text) => match remove_block(&text) {
+            Some(rest) if rest != text => {
+                write_atomic(&p, &rest).map_err(|e| format!("Could not update {path}: {e}"))
+            }
+            _ => Ok(()),
+        },
+        Err(_) => Ok(()),
+    }
+}
+
+/// The text with Hearth's memory block taken out, or None if the markers are broken.
+pub fn remove_block(existing: &str) -> Option<String> {
+    match (existing.find(BLOCK_START), existing.find(BLOCK_END)) {
+        (Some(s), Some(e)) if e > s => {
+            let before = existing[..s].trim_end();
+            let after = existing[e + BLOCK_END.len()..].trim_start();
+            Some(match (before.is_empty(), after.is_empty()) {
+                (true, true) => String::new(),
+                (true, false) => after.to_string(),
+                (false, true) => format!("{before}\n"),
+                (false, false) => format!("{before}\n\n{after}"),
+            })
+        }
+        (None, None) => Some(existing.to_string()),
+        _ => None,
+    }
 }
 
 /// The files each agent reads its user-wide instructions from.
@@ -136,23 +236,45 @@ pub fn sync_targets() -> Vec<SyncTarget> {
         .unwrap_or_else(|| home.clone())
         .join(".gemini");
 
-    vec![
+    // Windsurf's global rules apply in every workspace.
+    let windsurf_dir = home.join(".codeium").join("windsurf");
+
+    let mut targets = vec![
         SyncTarget {
             agent: "Claude Code".into(),
             path: claude_dir.join("CLAUDE.md"),
             available: claude_dir.is_dir(),
+            custom: false,
         },
         SyncTarget {
             agent: "Codex".into(),
             path: codex_file,
             available: codex_dir.is_dir(),
+            custom: false,
         },
         SyncTarget {
             agent: "Gemini CLI".into(),
             path: gemini_dir.join("GEMINI.md"),
             available: gemini_dir.is_dir(),
+            custom: false,
         },
-    ]
+        SyncTarget {
+            agent: "Windsurf".into(),
+            path: windsurf_dir.join("memories").join("global_rules.md"),
+            available: windsurf_dir.is_dir(),
+            custom: false,
+        },
+    ];
+    targets.extend(custom_files().into_iter().map(|path| SyncTarget {
+        agent: path
+            .strip_prefix(&home)
+            .map(|p| format!("~/{}", p.display()))
+            .unwrap_or_else(|_| path.display().to_string()),
+        available: path.parent().is_some_and(Path::is_dir),
+        custom: true,
+        path,
+    }));
+    targets
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -164,6 +286,7 @@ pub struct SyncResult {
     pub status: String,
     pub detail: Option<String>,
     pub backup: Option<String>,
+    pub custom: bool,
 }
 
 /// Copies memory into every available agent. `backed_up` holds the files already
@@ -187,9 +310,14 @@ fn sync_one(memory: &str, target: &SyncTarget, backed_up: &mut HashSet<PathBuf>)
         status: "skipped".into(),
         detail: None,
         backup: None,
+        custom: target.custom,
     };
     if !target.available {
-        result.detail = Some("Not set up on this Mac".into());
+        result.detail = Some(if target.custom {
+            "Its folder is gone".into()
+        } else {
+            "Not set up on this Mac".into()
+        });
         return result;
     }
     let existing = match fs::read_to_string(&target.path) {
@@ -237,7 +365,7 @@ fn error(mut result: SyncResult, detail: String) -> SyncResult {
     result
 }
 
-fn backup(path: &Path, content: &str) -> io::Result<PathBuf> {
+pub fn backup(path: &Path, content: &str) -> io::Result<PathBuf> {
     let stamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
@@ -322,11 +450,13 @@ mod tests {
                 agent: "A".into(),
                 path: file.clone(),
                 available: true,
+                custom: false,
             },
             SyncTarget {
                 agent: "B".into(),
                 path: dir.join("missing/AGENTS.md"),
                 available: false,
+                custom: false,
             },
         ];
         let mut backed = HashSet::new();
@@ -341,6 +471,48 @@ mod tests {
         assert_eq!(r3[0].status, "unchanged");
         let text = fs::read_to_string(&file).unwrap();
         assert!(text.starts_with("mine\n") && text.contains("m2"));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn removes_only_the_block() {
+        let with = apply_block("mine\n", "m").unwrap();
+        assert_eq!(remove_block(&with).unwrap(), "mine\n");
+        let around = format!("top\n\n{}\nbottom\n", apply_block("", "m").unwrap().trim());
+        assert_eq!(remove_block(&around).unwrap(), "top\n\nbottom\n");
+        assert_eq!(remove_block(&apply_block("", "m").unwrap()).unwrap(), "");
+        assert_eq!(remove_block("plain").unwrap(), "plain");
+        assert!(remove_block(BLOCK_START).is_none());
+    }
+
+    #[test]
+    fn custom_files_are_added_synced_and_removed() {
+        let _home = TEST_HOME_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("hearth-custom-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("proj")).unwrap();
+        // SAFETY: every test that touches HEARTH_HOME holds TEST_HOME_LOCK.
+        unsafe { std::env::set_var("HEARTH_HOME", dir.join("home")) };
+
+        assert!(add_custom_file("relative/AGENTS.md").is_err());
+        assert!(add_custom_file(&dir.join("proj").display().to_string()).is_err());
+        assert!(add_custom_file(&dir.join("nope/AGENTS.md").display().to_string()).is_err());
+        let file = dir.join("proj/AGENTS.md");
+        fs::write(&file, "project notes\n").unwrap();
+        add_custom_file(&file.display().to_string()).unwrap();
+        add_custom_file(&file.display().to_string()).unwrap();
+        assert_eq!(custom_files(), vec![file.clone()]);
+
+        let target = sync_targets().into_iter().find(|t| t.custom).unwrap();
+        assert!(target.available);
+        let r = sync_all("about me", &[target], &mut HashSet::new());
+        assert_eq!(r[0].status, "updated");
+        assert!(r[0].custom);
+        assert!(fs::read_to_string(&file).unwrap().contains("about me"));
+
+        remove_custom_file(&file.display().to_string()).unwrap();
+        assert!(custom_files().is_empty());
+        assert_eq!(fs::read_to_string(&file).unwrap(), "project notes\n");
         fs::remove_dir_all(&dir).unwrap();
     }
 }
