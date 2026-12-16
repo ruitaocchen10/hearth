@@ -50,6 +50,7 @@ impl Runs {
         let command = match req.agent.as_str() {
             "claude" => "claude",
             "codex" => "codex",
+            "gemini" => "gemini",
             _ => "muse",
         };
         let Some(bin) = crate::agents::find_command(command) else {
@@ -61,6 +62,10 @@ impl Runs {
         };
         std::fs::create_dir_all(&req.cwd)
             .map_err(|e| format!("Could not open the folder {}: {e}", req.cwd.display()))?;
+        for (path, text) in &inv.files {
+            crate::memory::write_atomic(path, text)
+                .map_err(|e| format!("Could not write {}: {e}", path.display()))?;
+        }
 
         // Its own process group, so Stop also ends the tools and commands it started.
         let mut child = Command::new(bin)
@@ -68,6 +73,7 @@ impl Runs {
             .args(&inv.args)
             .current_dir(&req.cwd)
             .env("PATH", crate::agents::path_env())
+            .envs(inv.env.iter().map(|(k, v)| (k, v)))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())

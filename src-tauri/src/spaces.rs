@@ -9,11 +9,12 @@
 //! files/            tasks run here
 //!   MEMORY.md       what the space has learned
 //!   CLAUDE.md       ┐ Hearth writes the instructions into a marked block in
-//!   AGENTS.md       ┘ each, which Claude Code and Codex read on their own
+//!   AGENTS.md       │ each, which Claude Code, Codex and Gemini CLI read on
+//!   GEMINI.md       ┘ their own
 //! history/          one JSON file per task
 //! ```
 //!
-//! Text outside the marked block in CLAUDE.md and AGENTS.md is the user's and is
+//! Text outside the marked block in these files is the user's and is
 //! never changed.
 
 use crate::memory::{BlockError, apply_marked, hearth_home, write_atomic};
@@ -47,7 +48,7 @@ pub enum MemoryMode {
 pub struct Space {
     pub id: String,
     pub name: String,
-    /// "auto", "claude", "codex", "muse" or "local". None means Auto.
+    /// "auto", "claude", "codex", "gemini", "muse" or "local". None means Auto.
     #[serde(default)]
     pub default_agent: Option<String>,
     /// Ids of the connectors this space's tasks may use. None until switched on.
@@ -287,10 +288,10 @@ You're working in a Hearth space: a project with its own instructions and memory
 - Connectors set up in Hearth: {all}
 - Memory: {mode}
 
-Don't edit CLAUDE.md, AGENTS.md or Hearth's settings files to change this. When the user asks to change how this space is set up, or you're proposing memory additions, end your answer with one fenced block in this exact form, including only the keys that change:
+Don't edit CLAUDE.md, AGENTS.md, GEMINI.md or Hearth's settings files to change this. When the user asks to change how this space is set up, or you're proposing memory additions, end your answer with one fenced block in this exact form, including only the keys that change:
 
 ```hearth-space
-{{"defaultAgent": "auto" | "claude" | "codex" | "muse" | "local",
+{{"defaultAgent": "auto" | "claude" | "codex" | "gemini" | "muse" | "local",
  "connectors": ["<every connector id that should be allowed, from the list above>"],
  "memoryMode": "direct" | "suggest",
  "instructions": "<the complete new instructions>",
@@ -303,7 +304,7 @@ Hearth shows it to the user as a change they can apply or discard, so say in pla
     )
 }
 
-/// Writes the space's block into CLAUDE.md and AGENTS.md in its files folder and
+/// Writes the space's block into CLAUDE.md, AGENTS.md and GEMINI.md in its files folder and
 /// returns that folder, where its tasks run.
 pub fn prepare(id: &str) -> Result<(Space, PathBuf), String> {
     let d = dir(id)?;
@@ -315,7 +316,7 @@ pub fn prepare(id: &str) -> Result<(Space, PathBuf), String> {
         &read_doc(id, Doc::Instructions)?,
         &crate::connectors::names(),
     );
-    for name in ["CLAUDE.md", "AGENTS.md"] {
+    for name in ["CLAUDE.md", "AGENTS.md", "GEMINI.md"] {
         let path = files.join(name);
         let existing = match fs::read_to_string(&path) {
             Ok(text) => text,

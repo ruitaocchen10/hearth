@@ -21,9 +21,10 @@ pub struct AgentStatus {
     pub path: Option<String>,
 }
 
-const AGENTS: [(&str, &str, &str); 3] = [
+const AGENTS: [(&str, &str, &str); 4] = [
     ("claude", "Claude Code", "claude"),
     ("codex", "Codex", "codex"),
+    ("gemini", "Gemini CLI", "gemini"),
     ("muse", "Muse Code", "muse"),
 ];
 

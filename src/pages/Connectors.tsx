@@ -28,6 +28,7 @@ const CATALOG: CatalogItem[] = [
 const AGENT_COLUMNS: { id: AgentId; name: string }[] = [
   { id: "claude", name: "Claude Code" },
   { id: "codex", name: "Codex" },
+  { id: "gemini", name: "Gemini CLI" },
   { id: "muse", name: "Muse Code" },
 ];
 
@@ -61,7 +62,7 @@ export function ConnectorsPage({ agents }: { agents: AgentStatus[] }) {
     try {
       await connectorsApi.signIn(id);
       setBusyFor(id, "Adding to your agents…");
-      for (const a of ["claude", "codex"] as AgentId[]) {
+      for (const a of ["claude", "codex", "gemini"] as AgentId[]) {
         if (installed(a)) await connectorsApi.setAgent(id, a, true);
       }
     } catch (e) {

@@ -39,6 +39,7 @@ export type Conversation = {
 export const AGENT_NAMES: Record<AgentId, string> = {
   claude: "Claude Code",
   codex: "Codex",
+  gemini: "Gemini CLI",
   muse: "Muse Code",
   local: "Local model",
 };

@@ -345,6 +345,18 @@ pub fn set_agent(id: &str, agent: &str, on: bool) -> Result<(), String> {
                     .map_err(|e| format!("Codex didn't accept the connector: {e}"))?;
             }
         }
+        "gemini" => {
+            // Both default to the folder's own settings, so name the user-wide ones.
+            let cli = agent_cli("gemini")?;
+            let _ = run(&cli, &["mcp", "remove", "--scope", "user", &name]);
+            if on {
+                run(
+                    &cli,
+                    &["mcp", "add", "--scope", "user", &name, &mcp, "serve", id],
+                )
+                .map_err(|e| format!("Gemini CLI didn't accept the connector: {e}"))?;
+            }
+        }
         _ => return Err(format!("Hearth can't add connectors to {agent} yet.")),
     }
     c.agents.insert(agent.to_string(), on);

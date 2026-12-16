@@ -19,6 +19,7 @@ pub struct Model {
 pub struct Catalog {
     pub claude: Vec<Model>,
     pub codex: Vec<Model>,
+    pub gemini: Vec<Model>,
 }
 
 fn strings(xs: &[&str]) -> Vec<String> {
@@ -40,6 +41,30 @@ fn claude_models() -> Vec<Model> {
         label: label.to_string(),
         description: description.to_string(),
         efforts: efforts.clone(),
+        default_effort: None,
+    })
+    .collect()
+}
+
+/// Gemini CLI's own aliases, which follow its newest models. It has no effort
+/// setting on the command line, so none are offered.
+fn gemini_models() -> Vec<Model> {
+    [
+        (
+            "auto",
+            "Auto",
+            "Gemini CLI picks Pro or Flash for each request",
+        ),
+        ("pro", "Pro", "Google's most capable Gemini model"),
+        ("flash", "Flash", "Fast and capable for everyday work"),
+        ("flash-lite", "Flash-Lite", "Fastest, for simple tasks"),
+    ]
+    .iter()
+    .map(|(id, label, description)| Model {
+        id: id.to_string(),
+        label: label.to_string(),
+        description: description.to_string(),
+        efforts: vec![],
         default_effort: None,
     })
     .collect()
@@ -99,6 +124,7 @@ pub fn catalog() -> Catalog {
     Catalog {
         claude: claude_models(),
         codex: codex_models(),
+        gemini: gemini_models(),
     }
 }
 

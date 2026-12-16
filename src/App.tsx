@@ -27,10 +27,10 @@ export default function App() {
     modelsApi
       .list()
       .then((c) => setCatalog((now) => ({ ...c, local: now?.local ?? [] })))
-      .catch(() => setCatalog((now) => ({ claude: [], codex: [], local: now?.local ?? [] })));
+      .catch(() => setCatalog((now) => ({ claude: [], codex: [], gemini: [], local: now?.local ?? [] })));
     localApi
       .status()
-      .then((s) => setCatalog((now) => ({ claude: now?.claude ?? [], codex: now?.codex ?? [], local: localCatalog(s) })))
+      .then((s) => setCatalog((now) => ({ claude: now?.claude ?? [], codex: now?.codex ?? [], gemini: now?.gemini ?? [], local: localCatalog(s) })))
       .catch(() => {});
     spacesApi.list().then(setSpaces).catch(() => {});
   }, []);
