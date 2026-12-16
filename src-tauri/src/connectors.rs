@@ -122,12 +122,17 @@ fn bundled_bin() -> PathBuf {
 fn install() -> Result<PathBuf, String> {
     let src = bundled_bin();
     let dest = installed_bin();
-    let new = fs::read(&src).map_err(|_| {
-        format!(
-            "hearth-mcp isn't built. Run `cargo build --release` in hearth-mcp/ (looked in {}).",
-            src.display()
-        )
-    })?;
+    let new = match fs::read(&src) {
+        Ok(bytes) => bytes,
+        // No build to copy from: keep using the copy already installed, if there is one.
+        Err(_) if dest.is_file() => return Ok(dest),
+        Err(_) => {
+            return Err(format!(
+                "hearth-mcp isn't built. Run `cargo build --release` in hearth-mcp/ (looked in {}).",
+                src.display()
+            ));
+        }
+    };
     if fs::read(&dest).ok().as_deref() != Some(new.as_slice()) {
         fs::create_dir_all(dest.parent().unwrap()).map_err(|e| e.to_string())?;
         // Write beside it and rename, so an agent running the old copy isn't disturbed.
