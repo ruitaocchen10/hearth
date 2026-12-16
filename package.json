@@ -7,7 +7,9 @@
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "build:mcp": "cargo build --release --manifest-path hearth-mcp/Cargo.toml",
+    "install-app": "sh scripts/install-app.sh"
   },
   "dependencies": {
     "@tauri-apps/api": "^2",
