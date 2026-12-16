@@ -77,6 +77,8 @@ export type RunRequest = {
   spaceId: string | null;
   /** For a local model: the conversation so far, since Ollama keeps no sessions. */
   history: { role: "user" | "assistant"; content: string }[] | null;
+  /** Paths of pictures and videos attached to this turn, from `mediaApi`. */
+  attachments: string[] | null;
 };
 
 export type Model = {
@@ -210,4 +212,19 @@ export const jobsApi = {
 export const historyApi = {
   save: (spaceId: string | null, conversation: unknown) => invoke<void>("save_conversation", { spaceId, conversation }),
   list: () => invoke<unknown[]>("list_conversations"),
+};
+
+/** A picture or video attached to a prompt, copied into ~/Hearth/attachments. */
+export type Attachment = { path: string; name: string; kind: "image" | "video" };
+
+export const mediaApi = {
+  /** Copies a file you dropped or picked. */
+  addFile: (path: string) => invoke<Attachment>("add_attachment", { path }),
+  /** Saves a picture you pasted. */
+  addBytes: async (name: string, data: Blob) =>
+    invoke<Attachment>("add_attachment_bytes", new Uint8Array(await data.arrayBuffer()), {
+      headers: { "x-name": encodeURIComponent(name) },
+    }),
+  /** Which of these paths, as an answer wrote them, are pictures or videos on this Mac. */
+  find: (cwd: string, candidates: string[]) => invoke<string[]>("find_media", { cwd, candidates }),
 };

@@ -507,6 +507,7 @@ pub fn start(app: &AppHandle, space_id: &str, job_id: &str, due: Option<u64>) ->
         effort: None,
         space_id: Some(space_id.to_string()),
         history: None,
+        attachments: vec![],
     };
     if let Err(e) = crate::start_task(&runs, &backed_up, req, emit) {
         let mut l = live.lock().unwrap_or_else(|p| p.into_inner());

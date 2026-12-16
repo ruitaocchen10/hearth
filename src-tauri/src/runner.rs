@@ -29,6 +29,8 @@ pub struct Request {
     pub connectors: Vec<String>,
     pub model: Option<String>,
     pub effort: Option<String>,
+    /// Pictures and videos attached to this turn, already checked.
+    pub attachments: Vec<(PathBuf, crate::media::Kind)>,
 }
 
 impl Runs {
@@ -37,7 +39,7 @@ impl Runs {
     where
         F: Fn(TaskEvent) + Send + Sync + 'static,
     {
-        let Some(inv) = tasks::invocation(
+        let Some(mut inv) = tasks::invocation(
             &req.agent,
             req.allow_edits,
             req.resume.as_deref(),
@@ -47,6 +49,7 @@ impl Runs {
         ) else {
             return Err(format!("Unknown agent: {}", req.agent));
         };
+        tasks::attach(&req.agent, &mut inv, &req.attachments);
         let command = match req.agent.as_str() {
             "claude" => "claude",
             "codex" => "codex",
@@ -222,11 +225,20 @@ mod tests {
         let agent = std::env::var("HEARTH_LIVE_AGENT").unwrap_or_else(|_| "claude".into());
         let (tx, rx) = mpsc::channel();
         let runs = Runs::default();
+        // HEARTH_LIVE_ATTACH=/path/to/picture.png attaches a file the way the app does.
+        let attachments = match std::env::var("HEARTH_LIVE_ATTACH") {
+            Ok(p) => {
+                let a = crate::media::store_file(std::path::Path::new(&p)).unwrap();
+                crate::media::check(&[a.path]).unwrap()
+            }
+            Err(_) => vec![],
+        };
+        let prompt = std::env::var("HEARTH_LIVE_PROMPT")
+            .unwrap_or_else(|_| "Reply with exactly: hearth ok".into());
         let req = Request {
             run_id: "live".into(),
+            prompt: format!("{prompt}{}", crate::media::prompt_note(&agent, &attachments)),
             agent,
-            prompt: std::env::var("HEARTH_LIVE_PROMPT")
-                .unwrap_or_else(|_| "Reply with exactly: hearth ok".into()),
             cwd: std::env::temp_dir().join("hearth-live-test"),
             allow_edits: false,
             resume: None,
@@ -235,6 +247,7 @@ mod tests {
             ),
             model: std::env::var("HEARTH_LIVE_MODEL").ok(),
             effort: std::env::var("HEARTH_LIVE_EFFORT").ok(),
+            attachments,
         };
         runs.start(req, move |e| tx.send(e).unwrap()).unwrap();
         let mut text = String::new();

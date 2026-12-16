@@ -3,9 +3,13 @@ import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { connectorsApi, type AgentId, type AgentStatus, type Connector, type ModelCatalog, type Space } from "../api";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { connectorsApi, mediaApi, type AgentId, type Attachment, type AgentStatus, type Connector, type ModelCatalog, type Space } from "../api";
 import { AGENT_NAMES, type Choice, type Conversation, type Run } from "../conversations";
 import { Icon } from "../components/Icon";
+import { ATTACH_EXT, AnswerImage, AnswerMedia, AttachmentChip } from "../components/Media";
+
+const isAttachable = (p: string) => ATTACH_EXT.includes(p.split(".").pop()?.toLowerCase() ?? "");
 import { applyProposal, describe as describeChange, extractProposals, type Proposal } from "../proposals";
 import {
   EFFORT_LABELS, effortsFor, loadCompare, loadPrefs, modelLabel, modelsFor, saveCompare, savePrefs,
@@ -24,6 +28,7 @@ type Props = {
     prompt: string,
     choice: Choice,
     setup: { cwd: string; allowEdits: boolean; prefs: Prefs; compare: [Target, Target]; spaceId: string | null },
+    attachments: Attachment[],
   ) => void;
   onRetry: (turnId: string, target: Target) => void;
   onStop: (runId: string) => void;
@@ -74,6 +79,49 @@ export function TaskPage({
     if (space) connectorsApi.list().then(setConnectors).catch(() => {});
   }, [space?.id]);
   const [prompt, setPrompt] = useState("");
+  const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [attaching, setAttaching] = useState(0);
+  const [attachError, setAttachError] = useState<string | null>(null);
+  const [dragging, setDragging] = useState(false);
+  /** Copies files into Hearth's attachments, one at a time so order is kept. */
+  const attach = async (jobs: (() => Promise<Attachment>)[]) => {
+    setAttachError(null);
+    setAttaching((n) => n + jobs.length);
+    for (const job of jobs) {
+      try {
+        const a = await job();
+        setAttachments((all) => [...all, a]);
+      } catch (e) {
+        setAttachError(String(e));
+      } finally {
+        setAttaching((n) => n - 1);
+      }
+    }
+  };
+  const attachPaths = (paths: string[]) => attach(paths.map((p) => () => mediaApi.addFile(p)));
+  // Files dragged onto the window are attached; Tauri hands over their paths.
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    let live = true;
+    getCurrentWebview()
+      .onDragDropEvent((e) => {
+        const t = e.payload.type;
+        if (t === "enter") setDragging(e.payload.paths.some(isAttachable));
+        else if (t === "leave") setDragging(false);
+        else if (t === "drop") {
+          setDragging(false);
+          const media = e.payload.paths.filter(isAttachable);
+          if (media.length) attachPaths(media);
+          else if (e.payload.paths.length) setAttachError("Only pictures and videos can be attached.");
+        }
+      })
+      .then((u) => (live ? (unlisten = u) : u()))
+      .catch(() => {});
+    return () => {
+      live = false;
+      unlisten?.();
+    };
+  }, []);
   const [choice, setChoice] = useState<Choice>(() => initialChoice(conversation, space));
   const [menuOpen, setMenuOpen] = useState(false);
   const [cwd, setCwd] = useState(defaultCwd);
@@ -134,12 +182,41 @@ export function TaskPage({
     inputRef.current?.focus();
   }, [conversation?.id]);
 
+  const canSend = (!!prompt.trim() || attachments.length > 0) && !running && attaching === 0;
   const submit = () => {
-    const text = prompt.trim();
-    if (!text || running) return;
-    onSend(text, choice, { cwd: lockedCwd, allowEdits: lockedEdits, prefs, compare, spaceId: conversation?.spaceId ?? space?.id ?? null });
+    if (!canSend) return;
+    onSend(prompt.trim(), choice, { cwd: lockedCwd, allowEdits: lockedEdits, prefs, compare, spaceId: conversation?.spaceId ?? space?.id ?? null }, attachments);
     setPrompt("");
+    setAttachments([]);
+    setAttachError(null);
   };
+
+  const pickMedia = async () => {
+    const picked = await openDialog({ multiple: true, filters: [{ name: "Pictures and videos", extensions: ATTACH_EXT }] });
+    if (picked) attachPaths(Array.isArray(picked) ? picked : [picked]);
+  };
+
+  const onPaste = (e: React.ClipboardEvent) => {
+    const files = [...e.clipboardData.files].filter((f) => /^(image|video)\//.test(f.type));
+    if (!files.length) return;
+    e.preventDefault();
+    attach(files.map((f, i) => () => {
+      const ext = f.type.split("/")[1]?.replace("jpeg", "jpg").replace("quicktime", "mov") ?? "png";
+      const name = f.name && f.name.includes(".") ? f.name : `pasted-${i + 1}.${ext}`;
+      return mediaApi.addBytes(name, f);
+    }));
+  };
+
+  // Which agents will get the files, so a video doesn't go unseen without a word.
+  const receivers: AgentId[] = choice === "compare" ? compare.map((t) => t.agent) : choice === "auto" ? [] : [choice];
+  const mediaHint =
+    attachments.some((a) => a.kind === "video") && receivers.some((a) => a !== "gemini")
+      ? "Only Gemini CLI can watch videos. Other agents get the file's path."
+      : attachments.some((a) => a.kind === "image") && receivers.includes("local")
+        ? "A local model sees pictures only if it's a vision model, like llava or gemma3."
+        : attachments.some((a) => a.kind === "video") && choice === "auto"
+          ? "Auto sends videos to Gemini CLI when it's installed."
+          : null;
 
   const pickFolder = async () => {
     const dir = await openDialog({ directory: true, defaultPath: cwd });
@@ -195,7 +272,16 @@ export function TaskPage({
           </div>
         </div>
       )}
-      <div className="composer">
+      <div className={`composer${dragging ? " composer--drop" : ""}`}>
+        {dragging && <div className="composer__drop">Drop to attach</div>}
+        {(attachments.length > 0 || attaching > 0) && (
+          <div className="attachments">
+            {attachments.map((a) => (
+              <AttachmentChip key={a.path} a={a} onRemove={() => setAttachments((all) => all.filter((x) => x.path !== a.path))} />
+            ))}
+            {attaching > 0 && <span className="muted small">Adding…</span>}
+          </div>
+        )}
         <label htmlFor="prompt" className="visually-hidden">Message</label>
         <textarea
           id="prompt"
@@ -204,6 +290,7 @@ export function TaskPage({
           value={prompt}
           placeholder={conversation ? "Reply…" : "Ask any of your agents…"}
           onChange={(e) => setPrompt(e.target.value)}
+          onPaste={onPaste}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();
@@ -223,6 +310,9 @@ export function TaskPage({
               {homeRelative(lockedCwd).split("/").pop() || "~"}
             </button>
           )}
+          <button className="btn btn--pill btn--icon" onClick={pickMedia} aria-label="Attach pictures or videos" title="Attach pictures or videos">
+            <Icon name="clip" size={15} />
+          </button>
           <label className={`toggle${conversation ? " toggle--locked" : ""}`}>
             <input type="checkbox" checked={lockedEdits} disabled={!!conversation} onChange={(e) => setAllowEdits(e.target.checked)} />
             Can edit files
@@ -232,11 +322,13 @@ export function TaskPage({
             {label}
             <Icon name="chevron" size={14} stroke={2} />
           </button>
-          <button className="send" aria-label="Send" onClick={submit} disabled={!prompt.trim() || running}>
+          <button className="send" aria-label="Send" onClick={submit} disabled={!canSend}>
             <Icon name="arrowUp" size={16} stroke={2.2} />
           </button>
         </div>
       </div>
+      {attachError && <div className="alert composer__alert" role="alert">{attachError}</div>}
+      {mediaHint && <div className="composer__note">{mediaHint}</div>}
       <div className="composer__note">
         {space
           ? <>Runs on this Mac in the {space.name} space, with its instructions and memory and your memory.md.{" "}</>
@@ -276,13 +368,21 @@ export function TaskPage({
           const used = new Set(turn.runs.map((r) => r.agent));
           return (
             <section key={turn.id} className="turn">
-              <div className="bubble">{turn.prompt}</div>
+              <div className="bubble">
+                {turn.attachments?.length ? (
+                  <div className="attachments attachments--sent">
+                    {turn.attachments.map((a) => <AttachmentChip key={a.path} a={a} />)}
+                  </div>
+                ) : null}
+                {turn.prompt}
+              </div>
               {turn.note && <div className="turn__note">{turn.note}</div>}
               <div className={turn.runs.length > 1 ? "runs runs--compare" : "runs"}>
                 {turn.runs.map((run) => (
                   <RunView
                     key={run.id}
                     run={run}
+                    cwd={conversation.cwd}
                     compare={turn.runs.length > 1}
                     alternatives={(["claude", "codex", "gemini"] as AgentId[]).filter(
                       (a) => !used.has(a) && agents.some((x) => x.id === a && x.installed),
@@ -323,9 +423,11 @@ type SetupHandlers = {
   onDiscard: (index: number) => void;
 };
 
-function RunView({ run, compare, alternatives, catalog, onRetry, onStop, setup }: {
+function RunView({ run, cwd, compare, alternatives, catalog, onRetry, onStop, setup }: {
   setup: SetupHandlers | null;
   run: Run;
+  /** The task folder, which relative paths in the answer are from. */
+  cwd: string;
   compare: boolean;
   alternatives: AgentId[];
   catalog: ModelCatalog | null;
@@ -378,6 +480,7 @@ function RunView({ run, compare, alternatives, catalog, onRetry, onStop, setup }
                   {children}
                 </a>
               ),
+              img: ({ src, alt }) => <AnswerImage src={typeof src === "string" ? src : undefined} alt={alt} cwd={cwd} />,
             }}
           >
             {shown}
@@ -385,6 +488,7 @@ function RunView({ run, compare, alternatives, catalog, onRetry, onStop, setup }
         </div>
       )}
       {run.status === "running" && !run.text && <div className="muted">Thinking…</div>}
+      {run.text && <AnswerMedia text={shown} cwd={cwd} finished={run.status !== "running"} />}
 
       {setup &&
         proposals.map((p, i) => (

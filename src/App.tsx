@@ -105,7 +105,7 @@ export default function App() {
           conversation={active}
           space={taskSpace}
           spaceFolder={spaceFolder}
-          onSend={(prompt, choice, setup) => setActiveId(send(activeId, prompt, choice, agents ?? [], setup))}
+          onSend={(prompt, choice, setup, attachments) => setActiveId(send(activeId, prompt, choice, agents ?? [], setup, attachments))}
           onRetry={(turnId, target) => active && retryIn(active.id, turnId, target)}
           onProposal={(runId, index, status) => active && setProposal(active.id, runId, index, status)}
         />
@@ -123,8 +123,8 @@ export default function App() {
               conversation={null}
               space={openSpace}
               spaceFolder={spaceFolder}
-              onSend={(prompt, choice, setup) => {
-                setActiveId(send(null, prompt, choice, agents ?? [], setup));
+              onSend={(prompt, choice, setup, attachments) => {
+                setActiveId(send(null, prompt, choice, agents ?? [], setup, attachments));
                 setPage("task");
               }}
               onRetry={() => {}}

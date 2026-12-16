@@ -3,6 +3,7 @@ mod apps;
 mod connectors;
 mod jobs;
 mod local;
+mod media;
 mod memory;
 mod models;
 mod runner;
@@ -124,6 +125,8 @@ pub struct StartRequest {
     pub effort: Option<String>,
     pub space_id: Option<String>,
     pub history: Option<Vec<local::ChatMessage>>,
+    /// Paths of pictures and videos attached to this turn, in ~/Hearth/attachments.
+    pub attachments: Vec<String>,
 }
 
 /// Starts a run and returns at once; its events arrive through `emit`.
@@ -147,7 +150,10 @@ where
         effort,
         space_id,
         history,
+        attachments,
     } = req;
+    let attachments = media::check(&attachments)?;
+    let prompt = format!("{prompt}{}", media::prompt_note(&agent, &attachments));
     if agent == "local" {
         let (cwd, space) = match space_id.as_deref() {
             Some(id) => {
@@ -173,6 +179,7 @@ where
             allow_edits,
             personal_memory,
             space,
+            images: local_images(&attachments)?,
         };
         runs.start_local(run_id, req, emit);
         return Ok(());
@@ -202,6 +209,7 @@ where
         cwd,
         allow_edits,
         resume,
+        attachments,
     };
     runs.start(req, emit)
 }
@@ -221,6 +229,7 @@ fn run_task(
     effort: Option<String>,
     space_id: Option<String>,
     history: Option<Vec<local::ChatMessage>>,
+    attachments: Option<Vec<String>>,
     on_event: Channel<tasks::TaskEvent>,
 ) -> Result<(), String> {
     let req = StartRequest {
@@ -234,10 +243,85 @@ fn run_task(
         effort,
         space_id,
         history,
+        attachments: attachments.unwrap_or_default(),
     };
     start_task(&runs, &backed_up, req, move |event| {
         let _ = on_event.send(event);
     })
+}
+
+/// Ollama takes pictures inline; it can't watch videos, which the note covers.
+fn local_images(files: &[(PathBuf, media::Kind)]) -> Result<Vec<String>, String> {
+    use base64::Engine;
+    files
+        .iter()
+        .filter(|(_, k)| *k == media::Kind::Image)
+        .map(|(p, _)| {
+            std::fs::read(p)
+                .map(|b| base64::engine::general_purpose::STANDARD.encode(b))
+                .map_err(|e| format!("Could not read {}: {e}", p.display()))
+        })
+        .collect()
+}
+
+/// Copies a picture or video you dropped or picked into Hearth's attachments.
+#[tauri::command]
+async fn add_attachment(path: String) -> Result<media::Attachment, String> {
+    blocking(move || media::store_file(std::path::Path::new(&path))).await
+}
+
+/// Saves a pasted picture. The bytes come as the request body and the file
+/// name, URI-encoded, in the `x-name` header.
+#[tauri::command]
+async fn add_attachment_bytes(request: tauri::ipc::Request<'_>) -> Result<media::Attachment, String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("Expected the file's bytes.".into());
+    };
+    let name = request
+        .headers()
+        .get("x-name")
+        .and_then(|v| v.to_str().ok())
+        .map(percent_decode)
+        .unwrap_or_else(|| "pasted.png".into());
+    let bytes = bytes.clone();
+    blocking(move || media::store_bytes(&name, &bytes)).await
+}
+
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%'
+            && i + 2 < b.len()
+            && let Ok(v) = u8::from_str_radix(std::str::from_utf8(&b[i + 1..i + 3]).unwrap_or(""), 16)
+        {
+            out.push(v);
+            i += 3;
+        } else {
+            out.push(b[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// The pictures and videos an answer mentions that exist on this Mac, as full
+/// paths. Each is opened to the window, so it can be shown, and nothing else is.
+#[tauri::command]
+async fn find_media(
+    app: tauri::AppHandle,
+    cwd: String,
+    candidates: Vec<String>,
+) -> Result<Vec<String>, String> {
+    use tauri::Manager;
+    let found = blocking(move || Ok(media::find(std::path::Path::new(&cwd), &candidates))).await?;
+    let scope = app.asset_protocol_scope();
+    Ok(found
+        .into_iter()
+        .filter(|p| scope.allow_file(p).is_ok())
+        .map(|p| p.display().to_string())
+        .collect())
 }
 
 /// Connector work runs off the main thread: it waits on the network and the browser.
@@ -407,9 +491,17 @@ pub fn run() {
             save_conversation,
             list_conversations,
             job_status,
-            run_job_now
+            run_job_now,
+            add_attachment,
+            add_attachment_bytes,
+            find_media
         ])
         .setup(|app| {
+            use tauri::Manager;
+            // Attachments are shown in the thread; other files only once an answer names them.
+            let dir = media::attachments_dir();
+            let _ = std::fs::create_dir_all(&dir);
+            let _ = app.asset_protocol_scope().allow_directory(&dir, true);
             jobs::start_scheduler(app.handle().clone());
             Ok(())
         })

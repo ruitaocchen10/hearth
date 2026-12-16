@@ -442,6 +442,40 @@ pub fn invocation(
     }
 }
 
+/// Lets the agent see the files attached to this turn. Codex takes images
+/// with `-i`; Claude Code and Gemini CLI get the attachments folder opened to
+/// them and find the paths in the prompt (see `media::prompt_note`).
+pub fn attach(agent: &str, inv: &mut Invocation, files: &[(std::path::PathBuf, crate::media::Kind)]) {
+    let Some(dir) = files.first().and_then(|(p, _)| p.parent()) else {
+        return;
+    };
+    let dir = dir.display().to_string();
+    match agent {
+        "claude" => inv.args.extend(["--add-dir".to_string(), dir]),
+        "gemini" => inv.args.extend(["--include-directories".to_string(), dir]),
+        "codex" => {
+            let images: Vec<String> = files
+                .iter()
+                .filter(|(_, k)| *k == crate::media::Kind::Image)
+                .flat_map(|(p, _)| ["-i".to_string(), p.display().to_string()])
+                .collect();
+            if images.is_empty() {
+                return;
+            }
+            // `-i` takes several files, so `--` ends the list before the
+            // session id and the `-` that reads the prompt from stdin.
+            let at = match inv.args.iter().position(|a| a == "resume") {
+                Some(i) => i + 1,
+                None => inv.args.len() - 1,
+            };
+            let mut insert = images;
+            insert.push("--".to_string());
+            inv.args.splice(at..at, insert);
+        }
+        _ => {}
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -647,5 +681,30 @@ mod tests {
         assert_eq!(codex[0], "exec");
         assert_eq!(&codex[codex.len() - 3..], &["resume", "abc", "-"]);
         assert_eq!(codex.last().unwrap(), "-");
+    }
+
+    #[test]
+    fn attachments() {
+        use crate::media::Kind;
+        use std::path::PathBuf;
+        let files = vec![
+            (PathBuf::from("/h/attachments/a.png"), Kind::Image),
+            (PathBuf::from("/h/attachments/b.mp4"), Kind::Video),
+        ];
+        let mut codex = invocation("codex", false, None, &[], None, None).unwrap();
+        attach("codex", &mut codex, &files);
+        let tail: Vec<&str> = codex.args.iter().rev().take(4).rev().map(String::as_str).collect();
+        assert_eq!(tail, ["-i", "/h/attachments/a.png", "--", "-"]);
+        let mut resumed = invocation("codex", false, Some("abc"), &[], None, None).unwrap();
+        attach("codex", &mut resumed, &files);
+        let tail: Vec<&str> = resumed.args.iter().rev().take(6).rev().map(String::as_str).collect();
+        assert_eq!(tail, ["resume", "-i", "/h/attachments/a.png", "--", "abc", "-"]);
+        let mut claude = invocation("claude", false, None, &[], None, None).unwrap();
+        attach("claude", &mut claude, &files);
+        assert!(claude.args.join(" ").ends_with("--add-dir /h/attachments"));
+        let mut none = invocation("claude", false, None, &[], None, None).unwrap();
+        let before = none.args.clone();
+        attach("claude", &mut none, &[]);
+        assert_eq!(none.args, before);
     }
 }
