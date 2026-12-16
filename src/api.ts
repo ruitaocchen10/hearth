@@ -41,6 +41,7 @@ export const api = {
   saveMemory: (content: string) => invoke<boolean>("save_memory", { content }),
   syncMemory: () => invoke<SyncResult[]>("sync_memory"),
   agentStatus: () => invoke<AgentStatus[]>("agent_status"),
+  userName: () => invoke<string>("user_name"),
   addContextFile: (path: string) => invoke<SyncResult[]>("add_context_file", { path }),
   removeContextFile: (path: string) => invoke<void>("remove_context_file", { path }),
 };

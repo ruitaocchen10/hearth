@@ -81,6 +81,23 @@ fn sync_memory(state: tauri::State<BackedUp>) -> Result<Vec<memory::SyncResult>,
     do_sync(&state)
 }
 
+/// The name on this Mac's account ("Ruitao Chen"), for the profile button;
+/// the short login name if there's no full name.
+#[tauri::command]
+async fn user_name() -> Result<String, String> {
+    blocking(|| {
+        let full = std::process::Command::new("id")
+            .arg("-F")
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+            .filter(|s| !s.is_empty());
+        Ok(full.or_else(|| std::env::var("USER").ok()).unwrap_or_default())
+    })
+    .await
+}
+
 /// The agent CLIs, plus Ollama when it's running, as "local".
 #[tauri::command]
 async fn agent_status() -> Result<Vec<agents::AgentStatus>, String> {
@@ -467,6 +484,7 @@ pub fn run() {
             save_memory,
             sync_memory,
             agent_status,
+            user_name,
             default_workspace,
             run_task,
             stop_task,

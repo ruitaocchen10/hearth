@@ -37,6 +37,8 @@ type Props = {
   onProposal: (runId: string, index: number, status: "applied" | "discarded") => void;
   /** Called with the space as saved after a proposed change is applied. */
   onSpaceChange: (space: Space) => void;
+  /** Opens the personal context page, from the note under the message box. */
+  onOpenContext: () => void;
   /** "space": just the composer, for the top of a space's page. */
   variant?: "page" | "space";
 };
@@ -73,7 +75,7 @@ function initialChoice(conversation: Conversation | null, space: Space | null): 
 const homeRelative = (p: string) => p.replace(/^\/Users\/[^/]+/, "~");
 
 export function TaskPage({
-  conversation, agents, defaultCwd, catalog, space, spaceFolder, onSend, onRetry, onStop, onProposal, onSpaceChange, variant = "page",
+  conversation, agents, defaultCwd, catalog, space, spaceFolder, onSend, onRetry, onStop, onProposal, onSpaceChange, onOpenContext, variant = "page",
 }: Props) {
   const [connectors, setConnectors] = useState<Connector[]>([]);
   useEffect(() => {
@@ -251,6 +253,10 @@ export function TaskPage({
     : choice === "compare" ? `Compare: ${compare.map((t) => modelLabel(catalog, t.agent, t.model) ?? AGENT_NAMES[t.agent]).join(" vs ")}`
     : describe({ agent: choice, ...prefs[choice] });
 
+  const contextLink = (
+    <button className="link" onClick={onOpenContext}>personal context</button>
+  );
+
   const composer = (
     <div className="composer-wrap" ref={pickerRef}>
       {menuOpen && (
@@ -355,8 +361,8 @@ export function TaskPage({
       {mediaHint && <div className="composer__note">{mediaHint}</div>}
       <div className="composer__note">
         {space
-          ? <>Runs on this Mac in the {space.name} space, with its instructions and memory and your memory.md.{" "}</>
-          : <>Runs on this Mac in {homeRelative(lockedCwd)}, with your memory.md.{" "}</>}
+          ? <>Runs on this Mac in the {space.name} space, with its instructions and memory and your {contextLink}.{" "}</>
+          : <>Runs on this Mac in {homeRelative(lockedCwd)}, with your {contextLink}.{" "}</>}
         {lockedEdits ? "Agents can edit files in this folder." : "Agents can read but not change files."}
       </div>
     </div>

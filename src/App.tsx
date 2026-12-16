@@ -19,6 +19,15 @@ export default function App() {
   const [spaceId, setSpaceId] = useState<string | null>(null);
   const [spaceFolder, setSpaceFolder] = useState("");
   const { conversations, send, retryIn, stop, setProposal } = useConversations();
+  const [userName, setUserName] = useState("");
+  const [contextEmpty, setContextEmpty] = useState(false);
+  useEffect(() => {
+    api.userName().then(setUserName).catch(() => {});
+  }, []);
+  // Checked again on every page change, so the reminder goes once you fill it in.
+  useEffect(() => {
+    api.readMemory().then((m) => setContextEmpty(m.template)).catch(() => {});
+  }, [page]);
 
   useEffect(() => {
     api.agentStatus().then(setAgents).catch(() => setAgents([]));
@@ -65,6 +74,7 @@ export default function App() {
     catalog,
     onStop: stop,
     onSpaceChange: changeSpace,
+    onOpenContext: () => setPage("memory"),
   };
 
   const newSpace = async () => {
@@ -97,6 +107,8 @@ export default function App() {
           setPage("space");
         }}
         onNewSpace={() => newSpace().catch(() => {})}
+        userName={userName}
+        contextEmpty={contextEmpty}
       />
       {page === "task" && (
         <TaskPage
