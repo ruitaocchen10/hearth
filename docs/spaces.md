@@ -82,3 +82,11 @@ Jobs run on the Mac, through Hearth. If a job was due while the Mac was asleep o
 
 1. **Limiting connectors per space for Codex and Muse.** Hearth registers connectors with each agent globally (`mcp add`). Claude Code can be held to a set per run. Codex and Muse may need a per-run config override instead, which needs checking against each CLI.
 2. **Running one space with several agents.** Is one default agent per space enough, or should a job be able to name its own?
+
+## Setting up a space by asking
+
+A space's page leads with a message box and its conversations; settings, instructions and memory sit in a side panel.
+
+Any conversation in a space can change its setup. The space's block in `CLAUDE.md` and `AGENTS.md` lists the current setup (default agent, allowed connectors, the connectors set up in Hearth, memory mode) and tells the agent to propose changes as a fenced `hearth-space` JSON block at the end of its answer. Keys: `defaultAgent`, `connectors` (the full allowed list), `memoryMode`, `instructions` (the full new text), `memoryAdd` (bullets).
+
+Hearth removes the block from the answer and shows it as a card listing each change against the space as it is now, with **Apply** and **Discard**. Nothing changes until the user applies it. Unknown keys and values are dropped, connectors that aren't set up in Hearth are skipped and named, and a block that isn't valid JSON stays visible in the answer. This works the same with every agent, since it needs no tools.
