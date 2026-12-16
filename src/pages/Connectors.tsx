@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { connectorsApi, type AgentId, type AgentStatus, type Connector } from "../api";
+import { appsApi, connectorsApi, type AgentId, type AgentStatus, type Connector, type McpApp } from "../api";
 import { Icon } from "../components/Icon";
 import { BrandLogo } from "../components/BrandLogo";
 
@@ -40,11 +40,21 @@ export function ConnectorsPage({ agents }: { agents: AgentStatus[] }) {
   const [error, setError] = useState<string | null>(null);
   const [customName, setCustomName] = useState("");
   const [customUrl, setCustomUrl] = useState("");
+  const [apps, setApps] = useState<McpApp[]>([]);
 
   const refresh = useCallback(() => connectorsApi.list().then(setConnectors).catch((e) => setError(String(e))), []);
   useEffect(() => {
     refresh();
+    appsApi.list().then(setApps).catch(() => {});
   }, [refresh]);
+
+  // Apps on this Mac get a column too, and any app a connector is already in.
+  const appColumns = apps.filter((a) => a.found || (connectors ?? []).some((c) => c.agents[a.id]));
+  const columns: { id: string; name: string; app: boolean }[] = [
+    ...AGENT_COLUMNS.map((a) => ({ ...a, app: false })),
+    ...appColumns.map((a) => ({ id: a.id, name: a.name, app: true })),
+  ];
+  const colWidth = `${Math.floor(44 / columns.length)}%`;
 
   const installed = (a: AgentId) => agents.some((x) => x.id === a && x.installed);
   const setBusyFor = (key: string, label: string | null) =>
@@ -88,7 +98,7 @@ export function ConnectorsPage({ agents }: { agents: AgentStatus[] }) {
     }
   };
 
-  const toggle = async (c: Connector, agent: AgentId, on: boolean) => {
+  const toggle = async (c: Connector, agent: string, on: boolean) => {
     setError(null);
     setBusyFor(`${c.id}:${agent}`, "…");
     setConnectors((list) => list?.map((x) => (x.id === c.id ? { ...x, agents: { ...x.agents, [agent]: on } } : x)) ?? null);
@@ -129,8 +139,9 @@ export function ConnectorsPage({ agents }: { agents: AgentStatus[] }) {
         <span className="doc__icon"><Icon name="plug" size={56} stroke={1.3} /></span>
         <h1 className="doc__title">Connectors</h1>
         <p className="lede">
-          Sign in once here and every agent you tick can use it. Your sign-ins stay in your Mac's Keychain; agents
-          only get a small helper that fetches them, never the tokens themselves.
+          Sign in once here and every agent or app you tick can use it, including Cursor, Claude Desktop, Windsurf
+          and VS Code. Your sign-ins stay in your Mac's Keychain; each app only gets a small helper that fetches
+          them, never the tokens themselves.
         </p>
 
         {error && <div className="alert" role="alert">{error}</div>}
@@ -142,8 +153,8 @@ export function ConnectorsPage({ agents }: { agents: AgentStatus[] }) {
                 <tr>
                   <th scope="col" style={{ width: "28%" }}>Connector</th>
                   <th scope="col" style={{ width: "30%" }}>Sign-in</th>
-                  {AGENT_COLUMNS.map((a) => (
-                    <th key={a.id} scope="col" className="c" style={{ width: "11%" }}>{a.name}</th>
+                  {columns.map((a) => (
+                    <th key={a.id} scope="col" className="c" style={{ width: colWidth }}>{a.name}</th>
                   ))}
                   <th scope="col" style={{ width: "8%" }}><span className="visually-hidden">Actions</span></th>
                 </tr>
@@ -166,10 +177,13 @@ export function ConnectorsPage({ agents }: { agents: AgentStatus[] }) {
                         <button className="btn btn--small btn--primary" onClick={() => signIn(c.id)}>Sign in</button>
                       )}
                     </td>
-                    {AGENT_COLUMNS.map((a) => {
+                    {columns.map((a) => {
                       const supported = a.id !== "muse";
-                      const disabled = !supported || !installed(a.id) || !c.signedIn || !!busy[c.id] || !!busy[`${c.id}:${a.id}`];
-                      const title = !supported ? "Muse Code support is coming" : !installed(a.id) ? `${a.name} isn't installed` : !c.signedIn ? "Sign in first" : undefined;
+                      const present = a.app ? apps.some((x) => x.id === a.id && x.found) : installed(a.id as AgentId);
+                      const on = !!c.agents[a.id];
+                      // Something switched on can always be switched off, even if the app is gone.
+                      const disabled = (!on && (!supported || !present || !c.signedIn)) || !!busy[c.id] || !!busy[`${c.id}:${a.id}`];
+                      const title = !supported ? "Muse Code support is coming" : !present ? `${a.name} isn't on this Mac` : !c.signedIn ? "Sign in first" : a.app ? `Restart ${a.name} after changing this` : undefined;
                       return (
                         <td key={a.id} className="c">
                           <input

@@ -1,6 +1,6 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 
-export type MemoryFile = { path: string; content: string };
+export type MemoryFile = { path: string; content: string; template: boolean };
 
 export type SyncStatus = "updated" | "unchanged" | "skipped" | "error";
 
@@ -10,6 +10,21 @@ export type SyncResult = {
   status: SyncStatus;
   detail: string | null;
   backup: string | null;
+  /** A file the user added, which they can remove. */
+  custom: boolean;
+};
+
+/** An app that gets the personal context and connectors over MCP. */
+export type McpApp = {
+  id: string;
+  name: string;
+  /** Installed, or set up on this Mac at some point. */
+  found: boolean;
+  configPath: string;
+  /** Set to load the personal context. */
+  context: boolean;
+  /** Why Hearth can't change the app's config file, if it can't. */
+  error: string | null;
 };
 
 export type AgentStatus = {
@@ -22,9 +37,17 @@ export type AgentStatus = {
 
 export const api = {
   readMemory: () => invoke<MemoryFile>("read_memory"),
-  saveMemory: (content: string) => invoke<void>("save_memory", { content }),
+  /** Resolves to whether it is still the starter template. */
+  saveMemory: (content: string) => invoke<boolean>("save_memory", { content }),
   syncMemory: () => invoke<SyncResult[]>("sync_memory"),
   agentStatus: () => invoke<AgentStatus[]>("agent_status"),
+  addContextFile: (path: string) => invoke<SyncResult[]>("add_context_file", { path }),
+  removeContextFile: (path: string) => invoke<void>("remove_context_file", { path }),
+};
+
+export const appsApi = {
+  list: () => invoke<McpApp[]>("list_apps"),
+  setContext: (id: string, on: boolean) => invoke<void>("set_app_context", { id, on }),
 };
 
 /** "local" is a model on this Mac, run through Ollama. */
@@ -106,7 +129,8 @@ export type Connector = {
   id: string;
   name: string;
   url: string;
-  agents: Partial<Record<AgentId, boolean>>;
+  /** Agent or app id → switched on. */
+  agents: Partial<Record<string, boolean>>;
   signedIn: boolean;
   error: string | null;
 };
@@ -115,7 +139,7 @@ export const connectorsApi = {
   list: () => invoke<Connector[]>("list_connectors"),
   add: (name: string, url: string) => invoke<Omit<Connector, "signedIn" | "error">>("add_connector", { name, url }),
   signIn: (id: string) => invoke<void>("sign_in_connector", { id }),
-  setAgent: (id: string, agent: AgentId, on: boolean) => invoke<void>("set_connector_agent", { id, agent, on }),
+  setAgent: (id: string, agent: string, on: boolean) => invoke<void>("set_connector_agent", { id, agent, on }),
   remove: (id: string) => invoke<void>("remove_connector", { id }),
 };
 

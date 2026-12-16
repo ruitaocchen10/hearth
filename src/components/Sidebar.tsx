@@ -35,7 +35,7 @@ export function Sidebar({ page, onNavigate, agents, recents, activeId, onOpen, o
         <Icon name="plus" />
         New task
       </button>
-      {item("memory", "Memory", "doc")}
+      {item("memory", "Personal context", "user")}
       {item("connectors", "Connectors", "plug")}
 
       <div className="sidebar__label">Spaces</div>

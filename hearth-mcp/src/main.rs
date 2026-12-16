@@ -5,7 +5,9 @@
 //!   hearth-mcp status <id>               print the sign-in state as JSON
 //!   hearth-mcp logout <id>               forget the sign-in
 //!   hearth-mcp serve <id>                what agents run: MCP over stdio
+//!   hearth-mcp context                   your personal context, over MCP stdio
 
+mod context;
 mod oauth;
 mod proxy;
 mod store;
@@ -27,6 +29,15 @@ fn main() -> ExitCode {
             }
         };
     }
+    if args.first().map(String::as_str) == Some("context") {
+        return match context::serve() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("{e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     let id = args.get(1).map(String::as_str).unwrap_or("");
     if !args.is_empty() && args[0] != "help" && !store::valid_id(id) {
         eprintln!("Connector ids use letters, digits, - and _ only.");
@@ -41,7 +52,7 @@ fn main() -> ExitCode {
         (Some("serve"), _) => proxy::serve(id),
         _ => {
             eprintln!(
-                "Usage: hearth-mcp login <id> <url> | status <id> | logout <id> | serve <id>"
+                "Usage: hearth-mcp login <id> <url> | status <id> | logout <id> | serve <id> | context"
             );
             return ExitCode::from(2);
         }

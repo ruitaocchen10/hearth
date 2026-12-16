@@ -4,14 +4,14 @@ A local desktop app (Tauri + React) that gives all your AI agents the same memor
 
 ## What works now
 
-- **Memory.** Edit `~/Hearth/memory.md` in the app. It saves as you type, then copies itself into:
-  - Claude Code: `~/.claude/CLAUDE.md` (or `$CLAUDE_CONFIG_DIR/CLAUDE.md`)
-  - Codex: `~/.codex/AGENTS.md`, or `AGENTS.override.md` when you have one, since Codex reads that first (`$CODEX_HOME` is honored)
-  - Gemini CLI: `~/.gemini/GEMINI.md` (`$GEMINI_CLI_HOME` is honored)
+- **Personal context.** One page about you, `~/Hearth/memory.md`, that every AI app gets. Edit it in the app; it saves as you type and reaches apps three ways:
+  - **Loaded every time**, for apps that read an instruction file: Claude Code (`~/.claude/CLAUDE.md`, or `$CLAUDE_CONFIG_DIR`), Codex (`~/.codex/AGENTS.md`, or `AGENTS.override.md` when you have one; `$CODEX_HOME` is honored), Gemini CLI (`~/.gemini/GEMINI.md`; `$GEMINI_CLI_HOME` is honored), Windsurf (`~/.codeium/windsurf/memories/global_rules.md`), and any other file you add, such as a project's `AGENTS.md`. The copy sits between `<!-- hearth:memory:start -->` and `<!-- hearth:memory:end -->`; text outside those markers is yours and never changes, and each file is backed up to `~/Hearth/backups/` before Hearth first changes it.
+  - **Apps that ask Hearth**, over MCP: Cursor, Claude Desktop, Windsurf and VS Code. Switch one on and Hearth adds a `hearth-context` server to its MCP config, which runs `hearth-mcp context`. It hands the app the current file each time: in the server's instructions (which apps like Claude Code put straight into the prompt), as a `get_personal_context` tool, as a resource, and as a prompt. See [docs/personal-context.md](docs/personal-context.md).
+  - **Copy and paste**, for ChatGPT, Claude and Gemini on the web.
 
-  The copy sits between `<!-- hearth:memory:start -->` and `<!-- hearth:memory:end -->`. Text outside those markers is yours and never changes. Before the first change in each session, the old file is backed up to `~/Hearth/backups/`. Nothing syncs while memory.md still holds only the starter template.
+  Nothing goes anywhere while the page still holds only the starter template.
 - **Tasks.** Send a prompt to Claude Code (`claude -p`), Codex (`codex exec`), Gemini CLI (`gemini --output-format stream-json`) or Muse Code (`muse exec`, untested), each on your own sign-in. Pick an agent, let Auto choose (coding goes to Codex, everything else to Claude Code), or Compare two side by side. Answers stream in; replies continue the same agent session. Tasks run in `~/Hearth/workspace` or a folder you pick, read-only unless you tick "Can edit files". When an agent hits its plan's usage limit, Hearth says so and offers to send the task to another agent.
-- **Connectors.** Sign in once in Hearth to a service's official MCP server (Atlassian, Vercel, Figma, Supabase, Linear, Notion, Sentry, or any server that supports MCP sign-in). `hearth-mcp` keeps the tokens in your Keychain and is what each agent runs: Hearth adds a `hearth-<id>` entry to Claude Code, Codex and Gemini CLI with their own `mcp add` commands, so agent configs never hold a token. GitHub isn't supported yet: it only accepts apps registered in advance.
+- **Connectors.** Sign in once in Hearth to a service's official MCP server (Atlassian, Vercel, Figma, Supabase, Linear, Notion, Sentry, or any server that supports MCP sign-in). `hearth-mcp` keeps the tokens in your Keychain and is what each agent runs: Hearth adds a `hearth-<id>` entry to Claude Code, Codex and Gemini CLI with their own `mcp add` commands, and to the MCP config files of Cursor, Claude Desktop, Windsurf and VS Code when you tick them, so no config ever holds a token. GitHub isn't supported yet: it only accepts apps registered in advance.
 - **Spaces.** Projects with their own instructions, memory, folder, connectors and default agent (`~/Hearth/spaces/`). Tasks in a space run in its folder, and Hearth writes the instructions into `CLAUDE.md`, `AGENTS.md` and `GEMINI.md` there. See [docs/spaces.md](docs/spaces.md).
 - **Local models.** Pick "Local model" to run a task on a model downloaded to [Ollama](https://ollama.com) on your Mac. Hearth talks to Ollama directly (no Codex or other CLI in between), so the prompt, your memory and your files never leave the machine. The model can list, read and search files in the task's folder, and write them when "Can edit files" is on; connectors aren't available to it. See [docs/local-models.md](docs/local-models.md).
 - **Task history.** Every task is saved and comes back when Hearth reopens: in its space's `history/`, or `~/Hearth/history/`.
@@ -38,7 +38,7 @@ npm run install-app
 This builds `Hearth.app` with its sign-in helper inside, quits Hearth if it's open, and puts the new copy in `/Applications`. Open it from Applications or Spotlight.
 
 **First launch**
-- Hearth makes `~/Hearth` for your memory.md, spaces, task history and connector list. Sign-ins for connectors go in your Keychain.
+- Hearth makes `~/Hearth` for your personal context (memory.md), spaces, task history and connector list. Sign-ins for connectors go in your Keychain.
 - The first time you use a connector, macOS asks whether `hearth-mcp` may use your Keychain. Choose **Always Allow**.
 - An app you build yourself opens normally. If someone sends you a built `Hearth.app` instead, macOS may say it can't check it, because it isn't signed: right-click it and choose **Open**, or allow it in System Settings → Privacy & Security.
 
