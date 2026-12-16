@@ -1,6 +1,7 @@
 mod agents;
 mod apps;
 mod connectors;
+mod jobs;
 mod local;
 mod memory;
 mod models;
@@ -15,7 +16,7 @@ use tauri::ipc::Channel;
 
 /// Files backed up during this run of the app, so each is backed up only once.
 #[derive(Default)]
-struct BackedUp(Mutex<HashSet<PathBuf>>);
+pub struct BackedUp(Mutex<HashSet<PathBuf>>);
 
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -111,6 +112,100 @@ fn default_workspace() -> String {
         .to_string()
 }
 
+/// Everything needed to start one run of an agent, from the UI or a scheduled job.
+pub struct StartRequest {
+    pub run_id: String,
+    pub agent: String,
+    pub prompt: String,
+    pub cwd: PathBuf,
+    pub allow_edits: bool,
+    pub resume: Option<String>,
+    pub model: Option<String>,
+    pub effort: Option<String>,
+    pub space_id: Option<String>,
+    pub history: Option<Vec<local::ChatMessage>>,
+}
+
+/// Starts a run and returns at once; its events arrive through `emit`.
+pub fn start_task<F>(
+    runs: &runner::Runs,
+    backed_up: &BackedUp,
+    req: StartRequest,
+    emit: F,
+) -> Result<(), String>
+where
+    F: Fn(tasks::TaskEvent) + Send + Sync + 'static,
+{
+    let StartRequest {
+        run_id,
+        agent,
+        prompt,
+        cwd,
+        allow_edits,
+        resume,
+        model,
+        effort,
+        space_id,
+        history,
+    } = req;
+    if agent == "local" {
+        let (cwd, space) = match space_id.as_deref() {
+            Some(id) => {
+                let (space, files) = spaces::prepare(id)?;
+                let instructions = spaces::read_doc(id, spaces::Doc::Instructions)?;
+                let memory = spaces::read_doc(id, spaces::Doc::Memory)?;
+                let ctx = local::SpaceContext {
+                    block: spaces::block(&space, &instructions, &connectors::names()),
+                    memory,
+                };
+                (files, Some(ctx))
+            }
+            None => (cwd, None),
+        };
+        let personal_memory = memory::read_memory()
+            .ok()
+            .filter(|m| m.trim() != memory::TEMPLATE.trim());
+        let req = local::Request {
+            model,
+            prompt,
+            history: history.unwrap_or_default(),
+            cwd,
+            allow_edits,
+            personal_memory,
+            space,
+        };
+        runs.start_local(run_id, req, emit);
+        return Ok(());
+    }
+    // Agents read memory from their own files, so make sure those are current.
+    // A memory.md that is still the blank template simply isn't synced.
+    let _ = do_sync(backed_up);
+    // In a space, the task runs in the space's folder, with its instructions
+    // written where the agent reads them, and only the connectors it allows.
+    let (cwd, connectors) = match space_id.as_deref() {
+        Some(id) => {
+            let (space, files) = spaces::prepare(id)?;
+            (
+                files,
+                connectors::entries_for_space(&agent, &space.connectors),
+            )
+        }
+        None => (cwd, connectors::entries_for(&agent)),
+    };
+    let req = runner::Request {
+        connectors,
+        model,
+        effort,
+        run_id,
+        agent,
+        prompt,
+        cwd,
+        allow_edits,
+        resume,
+    };
+    runs.start(req, emit)
+}
+
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 fn run_task(
@@ -128,64 +223,19 @@ fn run_task(
     history: Option<Vec<local::ChatMessage>>,
     on_event: Channel<tasks::TaskEvent>,
 ) -> Result<(), String> {
-    if agent == "local" {
-        let (cwd, space) = match space_id.as_deref() {
-            Some(id) => {
-                let (space, files) = spaces::prepare(id)?;
-                let instructions = spaces::read_doc(id, spaces::Doc::Instructions)?;
-                let memory = spaces::read_doc(id, spaces::Doc::Memory)?;
-                let ctx = local::SpaceContext {
-                    block: spaces::block(&space, &instructions, &connectors::names()),
-                    memory,
-                };
-                (files, Some(ctx))
-            }
-            None => (PathBuf::from(cwd), None),
-        };
-        let personal_memory = memory::read_memory()
-            .ok()
-            .filter(|m| m.trim() != memory::TEMPLATE.trim());
-        let req = local::Request {
-            model,
-            prompt,
-            history: history.unwrap_or_default(),
-            cwd,
-            allow_edits,
-            personal_memory,
-            space,
-        };
-        runs.start_local(run_id, req, move |event| {
-            let _ = on_event.send(event);
-        });
-        return Ok(());
-    }
-    // Agents read memory from their own files, so make sure those are current.
-    // A memory.md that is still the blank template simply isn't synced.
-    let _ = do_sync(&backed_up);
-    // In a space, the task runs in the space's folder, with its instructions
-    // written where the agent reads them, and only the connectors it allows.
-    let (cwd, connectors) = match space_id.as_deref() {
-        Some(id) => {
-            let (space, files) = spaces::prepare(id)?;
-            (
-                files,
-                connectors::entries_for_space(&agent, &space.connectors),
-            )
-        }
-        None => (PathBuf::from(cwd), connectors::entries_for(&agent)),
-    };
-    let req = runner::Request {
-        connectors,
-        model,
-        effort,
+    let req = StartRequest {
         run_id,
         agent,
         prompt,
-        cwd,
+        cwd: PathBuf::from(cwd),
         allow_edits,
         resume,
+        model,
+        effort,
+        space_id,
+        history,
     };
-    runs.start(req, move |event| {
+    start_task(&runs, &backed_up, req, move |event| {
         let _ = on_event.send(event);
     })
 }
@@ -303,6 +353,18 @@ fn list_conversations() -> Vec<serde_json::Value> {
     spaces::list_conversations()
 }
 
+/// Each job's last run and next time, for a space's page.
+#[tauri::command]
+fn job_status(space_id: String) -> Result<Vec<jobs::JobView>, String> {
+    jobs::status(&space_id)
+}
+
+/// Runs a job now, outside its schedule. Returns the conversation's id.
+#[tauri::command]
+fn run_job_now(app: tauri::AppHandle, space_id: String, job_id: String) -> Result<String, String> {
+    jobs::start(&app, &space_id, &job_id, None)
+}
+
 #[tauri::command]
 fn stop_task(runs: tauri::State<runner::Runs>, run_id: String) {
     runs.stop(&run_id);
@@ -343,8 +405,34 @@ pub fn run() {
             save_space_doc,
             space_folder,
             save_conversation,
-            list_conversations
+            list_conversations,
+            job_status,
+            run_job_now
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .setup(|app| {
+            jobs::start_scheduler(app.handle().clone());
+            Ok(())
+        })
+        // Closing the window keeps Hearth running, so scheduled jobs still run;
+        // Quit (⌘Q) ends it. Clicking the Dock icon brings the window back.
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let _ = window.hide();
+            }
+        })
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app, event| {
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = event {
+                use tauri::Manager;
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.show();
+                    let _ = w.set_focus();
+                }
+            }
+            #[cfg(not(target_os = "macos"))]
+            let _ = (app, event);
+        });
 }

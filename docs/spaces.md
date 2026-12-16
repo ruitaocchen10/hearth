@@ -1,6 +1,6 @@
 # Spaces
 
-Status: first version built (see "First version"). Scheduled jobs and add-ons are next.
+Status: first version and scheduled jobs built. Add-ons are next.
 
 ## What a space is
 
@@ -27,7 +27,8 @@ Your personal memory (`~/Hearth/memory.md`) still applies everywhere. A space ad
 
 ```
 ~/Hearth/spaces/<space-id>/
-  space.json        name, connectors, default agent, memory mode (later: jobs, add-ons)
+  space.json        name, connectors, default agent, memory mode, scheduled jobs
+  jobs-state.json   when each job last ran, and how it went
   instructions.md
   files/            tasks run here
     MEMORY.md       the space's memory, in the folder so agents can update it
@@ -74,9 +75,16 @@ A workout space would use the same core with different contents: a training plan
 3. Tasks run inside a space, with its folder, default agent and connectors.
 4. Saved history for every task: in the space's `history/`, or `~/Hearth/history/` for tasks outside a space. A task that was running when Hearth closed shows as stopped.
 
-## Scheduled jobs (next)
+## Scheduled jobs (built)
 
-Jobs run on the Mac, through Hearth. If a job was due while the Mac was asleep or Hearth was closed, it runs once when Hearth next opens (catch-up), not once for every missed time. A per-job setting for how late is too late (skip a daily 8am draft that's already a day old) is worth adding with it.
+A job is a prompt that runs in the space on a schedule: every day, weekdays, one day a week, or every 1 to 12 hours, at a local time. Each has its own agent (or the space's default), "Can edit files" setting, and on/off switch. Add one under **Scheduled jobs** on the space's page, or ask in the space ("every Monday at 9, summarize last week's notes") and apply the card the agent proposes (`jobAdd`).
+
+- **Where it runs.** On this Mac, through Hearth, while Hearth is open. Closing the window keeps Hearth running so jobs still run; Quit (⌘Q) stops it, and clicking the Dock icon brings the window back.
+- **How a run looks.** Each run is a conversation in the space, marked "Scheduled", that streams like any task and can be replied to. The job's row shows when it's next due and how the last run went, with a link to it. **Run now** runs it outside the schedule.
+- **Catch-up.** Hearth checks every 20 seconds and once a few seconds after it opens. If runs were due while the Mac slept or Hearth was closed, only the most recent one runs, and only if it's not older than the job allows (within an hour, 12 hours (the default), a day, always, or never). Older ones are marked skipped. A new job waits for its first time instead of firing for one that passed before it was made. A paused job skips its times quietly, so switching it back on doesn't set off an old one.
+- **On disk.** Jobs are in `space.json`; what happened last is in `jobs-state.json`, so saving the space from the UI never overwrites it.
+
+Not yet: notifications when a job finishes, running while Hearth is quit (a launch agent), and jobs outside spaces.
 
 ## Open questions
 

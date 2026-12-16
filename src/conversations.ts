@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
 import { historyApi, tasksApi, type AgentId, type AgentStatus, type FailKind, type TaskEvent } from "./api";
 import type { Prefs, Target } from "./models";
 
@@ -34,6 +35,8 @@ export type Conversation = {
   turns: Turn[];
   /** Each agent and model's session, so the next turn continues where it left off. */
   sessions: Record<string, string>;
+  /** Set when a scheduled job started this conversation. */
+  job?: { id: string; name: string };
 };
 
 export const AGENT_NAMES: Record<AgentId, string> = {
@@ -114,6 +117,7 @@ function restore(raw: unknown): Conversation | null {
     cwd: c.cwd ?? "",
     allowEdits: c.allowEdits ?? false,
     sessions: c.sessions ?? {},
+    job: c.job,
     turns: c.turns.map((t) => ({
       ...t,
       runs: t.runs.map((r) =>
@@ -122,6 +126,16 @@ function restore(raw: unknown): Conversation | null {
           : r,
       ),
     })),
+  };
+}
+
+/** A conversation sent while it runs: unlike one loaded from disk, its running runs are live. */
+function restoreLive(raw: unknown): Conversation | null {
+  const c = raw as Partial<Conversation> | null;
+  if (!c || typeof c.id !== "string" || !Array.isArray(c.turns)) return null;
+  return {
+    id: c.id, title: c.title ?? "Untitled", spaceId: c.spaceId ?? null, createdAt: c.createdAt ?? 0, cwd: c.cwd ?? "",
+    allowEdits: c.allowEdits ?? false, sessions: c.sessions ?? {}, job: c.job, turns: c.turns,
   };
 }
 
@@ -147,6 +161,20 @@ export function useConversations() {
         restored.forEach((c) => savedRef.current.set(c.id, c));
       })
       .catch(() => {});
+  }, []);
+
+  // Scheduled jobs run in the background; Hearth sends each one here as it streams.
+  // What arrives is already saved, so it isn't written back.
+  useEffect(() => {
+    const off = listen<unknown>("conversation-saved", (e) => {
+      const c = restoreLive(e.payload);
+      if (!c) return;
+      savedRef.current.set(c.id, c);
+      setConversations((all) => (all.some((x) => x.id === c.id) ? all.map((x) => (x.id === c.id ? c : x)) : [c, ...all]));
+    });
+    return () => {
+      off.then((f) => f());
+    };
   }, []);
 
   // Save each task a moment after it last changed; a streaming answer changes it often.
