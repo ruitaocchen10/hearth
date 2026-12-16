@@ -3,6 +3,7 @@ import { connectorsApi, spacesApi, type AgentId, type Connector, type Space, typ
 import { AGENT_NAMES, type Conversation } from "../conversations";
 import { Icon } from "../components/Icon";
 import { Jobs } from "../components/Jobs";
+import { Select } from "../components/Select";
 
 const SAVE_DELAY_MS = 700;
 
@@ -137,14 +138,12 @@ export function SpacePage({ space, conversations, composer, onChange, onDeleted,
               <div className="prop">
                 <span className="prop__label">Default agent</span>
                 <span className="prop__value">
-                  <select
-                    className="select"
-                    aria-label="Default agent"
+                  <Select
+                    ariaLabel="Default agent"
                     value={space.defaultAgent ?? "auto"}
-                    onChange={(e) => save({ ...space, defaultAgent: e.target.value as Space["defaultAgent"] })}
-                  >
-                    {AGENT_CHOICES.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
-                  </select>
+                    onChange={(v) => save({ ...space, defaultAgent: v as Space["defaultAgent"] })}
+                    options={AGENT_CHOICES.map((a) => ({ value: a.id, label: a.label }))}
+                  />
                 </span>
               </div>
               <div className="prop">
@@ -163,15 +162,15 @@ export function SpacePage({ space, conversations, composer, onChange, onDeleted,
               <div className="prop">
                 <span className="prop__label">Memory</span>
                 <span className="prop__value">
-                  <select
-                    className="select"
-                    aria-label="How agents use memory"
+                  <Select
+                    ariaLabel="How agents use memory"
                     value={space.memoryMode}
-                    onChange={(e) => save({ ...space, memoryMode: e.target.value as Space["memoryMode"] })}
-                  >
-                    <option value="direct">Agents add to it</option>
-                    <option value="suggest">Agents suggest, you add</option>
-                  </select>
+                    onChange={(v) => save({ ...space, memoryMode: v as Space["memoryMode"] })}
+                    options={[
+                      { value: "direct", label: "Agents add to it" },
+                      { value: "suggest", label: "Agents suggest, you add" },
+                    ]}
+                  />
                 </span>
               </div>
               <div className="prop">

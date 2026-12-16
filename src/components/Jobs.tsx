@@ -3,6 +3,7 @@ import { jobsApi, spacesApi, type AgentId, type Job, type JobStatus, type Schedu
 import { AGENT_NAMES, type Conversation } from "../conversations";
 import { CATCH_UP, DAYS, HOUR_STEPS, newJob, scheduleLabel, whenLabel } from "../jobs";
 import { Icon } from "./Icon";
+import { Select } from "./Select";
 
 type Props = {
   space: Space;
@@ -204,27 +205,35 @@ function JobEditor({ job, spaceAgent, isNew, onSave, onCancel }: {
       <div className="field-row">
         <label className="field">
           <span>Repeat</span>
-          <select className="select" value={s.every} onChange={(e) => setKind(e.target.value as Schedule["every"])}>
-            <option value="day">Every day</option>
-            <option value="weekdays">Weekdays</option>
-            <option value="week">Every week</option>
-            <option value="hours">Every few hours</option>
-          </select>
+          <Select
+            value={s.every}
+            onChange={(v) => setKind(v as Schedule["every"])}
+            options={[
+              { value: "day", label: "Every day" },
+              { value: "weekdays", label: "Weekdays" },
+              { value: "week", label: "Every week" },
+              { value: "hours", label: "Every few hours" },
+            ]}
+          />
         </label>
         {s.every === "week" && (
           <label className="field">
             <span>On</span>
-            <select className="select" value={s.day} onChange={(e) => set({ schedule: { ...s, day: Number(e.target.value) } })}>
-              {DAYS.map((d, i) => <option key={d} value={i}>{d}</option>)}
-            </select>
+            <Select
+              value={String(s.day)}
+              onChange={(v) => set({ schedule: { ...s, day: Number(v) } })}
+              options={DAYS.map((d, i) => ({ value: String(i), label: d }))}
+            />
           </label>
         )}
         {s.every === "hours" ? (
           <label className="field">
             <span>Every</span>
-            <select className="select" value={s.hours} onChange={(e) => set({ schedule: { every: "hours", hours: Number(e.target.value) } })}>
-              {HOUR_STEPS.map((h) => <option key={h} value={h}>{h === 1 ? "hour" : `${h} hours`}</option>)}
-            </select>
+            <Select
+              value={String(s.hours)}
+              onChange={(v) => set({ schedule: { every: "hours", hours: Number(v) } })}
+              options={HOUR_STEPS.map((h) => ({ value: String(h), label: h === 1 ? "hour" : `${h} hours` }))}
+            />
           </label>
         ) : (
           <label className="field">
@@ -236,16 +245,19 @@ function JobEditor({ job, spaceAgent, isNew, onSave, onCancel }: {
       <div className="field-row">
         <label className="field">
           <span>Agent</span>
-          <select className="select" value={draft.agent ?? ""} onChange={(e) => set({ agent: (e.target.value || null) as Job["agent"], model: null })}>
-            <option value="">{spaceDefault}</option>
-            {AGENTS.map((a) => <option key={a} value={a}>{a === "auto" ? "Auto" : AGENT_NAMES[a]}</option>)}
-          </select>
+          <Select
+            value={draft.agent ?? ""}
+            onChange={(v) => set({ agent: (v || null) as Job["agent"], model: null })}
+            options={[{ value: "", label: spaceDefault }, ...AGENTS.map((a) => ({ value: a, label: a === "auto" ? "Auto" : AGENT_NAMES[a] }))]}
+          />
         </label>
         <label className="field">
           <span>If Hearth was closed when it was due</span>
-          <select className="select" value={draft.catchUpHours ?? "always"} onChange={(e) => set({ catchUpHours: e.target.value === "always" ? null : Number(e.target.value) })}>
-            {CATCH_UP.map((c) => <option key={c.label} value={c.value ?? "always"}>{c.label}</option>)}
-          </select>
+          <Select
+            value={String(draft.catchUpHours ?? "always")}
+            onChange={(v) => set({ catchUpHours: v === "always" ? null : Number(v) })}
+            options={CATCH_UP.map((c) => ({ value: String(c.value ?? "always"), label: c.label }))}
+          />
         </label>
       </div>
       <label className="toggle">

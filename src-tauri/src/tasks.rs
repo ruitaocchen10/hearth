@@ -19,6 +19,10 @@ pub enum TaskEvent {
     Session {
         id: String,
     },
+    /// The exact model the agent is running, as it reports it, e.g. claude-sonnet-5-5.
+    Model {
+        id: String,
+    },
     /// A piece of the answer, to append.
     Text {
         delta: String,
@@ -111,9 +115,11 @@ pub fn parse_claude(line: &str) -> Vec<TaskEvent> {
         return vec![];
     };
     match v.get("type").and_then(Value::as_str) {
-        Some("system") if str_at(&v, &["subtype"]) == Some("init") => str_at(&v, &["session_id"])
-            .map(|id| vec![TaskEvent::Session { id: id.into() }])
-            .unwrap_or_default(),
+        Some("system") if str_at(&v, &["subtype"]) == Some("init") => {
+            let session = str_at(&v, &["session_id"]).map(|id| TaskEvent::Session { id: id.into() });
+            let model = str_at(&v, &["model"]).map(|id| TaskEvent::Model { id: id.into() });
+            session.into_iter().chain(model).collect()
+        }
         Some("stream_event") => {
             let delta = &v["event"]["delta"];
             if str_at(&v, &["event", "type"]) == Some("content_block_delta")
@@ -252,9 +258,14 @@ pub fn parse_gemini(line: &str) -> Vec<TaskEvent> {
         return vec![];
     };
     match v.get("type").and_then(Value::as_str) {
-        Some("init") => str_at(&v, &["session_id"])
-            .map(|id| vec![TaskEvent::Session { id: id.into() }])
-            .unwrap_or_default(),
+        Some("init") => {
+            let session = str_at(&v, &["session_id"]).map(|id| TaskEvent::Session { id: id.into() });
+            // "auto" names no model; Gemini CLI picks one per request.
+            let model = str_at(&v, &["model"])
+                .filter(|m| *m != "auto")
+                .map(|id| TaskEvent::Model { id: id.into() });
+            session.into_iter().chain(model).collect()
+        }
         Some("message") if str_at(&v, &["role"]) == Some("assistant") => {
             let Some(text) = str_at(&v, &["content"]) else {
                 return vec![];
@@ -487,6 +498,13 @@ mod tests {
             vec![TaskEvent::Session { id: "s1".into() }]
         );
         assert_eq!(
+            parse_claude(r#"{"type":"system","subtype":"init","session_id":"s1","model":"claude-sonnet-5-5"}"#),
+            vec![
+                TaskEvent::Session { id: "s1".into() },
+                TaskEvent::Model { id: "claude-sonnet-5-5".into() }
+            ]
+        );
+        assert_eq!(
             parse_claude(
                 r#"{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"Hi"}}}"#
             ),
@@ -601,6 +619,13 @@ mod tests {
         assert_eq!(
             parse_gemini(r#"{"type":"init","session_id":"g1","model":"auto"}"#),
             vec![TaskEvent::Session { id: "g1".into() }]
+        );
+        assert_eq!(
+            parse_gemini(r#"{"type":"init","session_id":"g1","model":"gemini-3-pro"}"#),
+            vec![
+                TaskEvent::Session { id: "g1".into() },
+                TaskEvent::Model { id: "gemini-3-pro".into() }
+            ]
         );
         assert_eq!(
             parse_gemini(r#"{"type":"message","role":"assistant","content":"Hi","delta":true}"#),
