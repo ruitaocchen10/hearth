@@ -140,6 +140,8 @@ pub struct Request {
     /// memory.md, unless it's still the blank template.
     pub personal_memory: Option<String>,
     pub space: Option<SpaceContext>,
+    /// Attached pictures, base64-encoded, for models that can see.
+    pub images: Vec<String>,
 }
 
 pub fn system_prompt(req: &Request) -> String {
@@ -555,7 +557,11 @@ pub fn run(req: Request, cancel: &AtomicBool, emit: &dyn Fn(TaskEvent)) {
     {
         messages.push(json!({ "role": m.role, "content": m.content }));
     }
-    messages.push(json!({ "role": "user", "content": req.prompt }));
+    let mut last = json!({ "role": "user", "content": req.prompt });
+    if !req.images.is_empty() {
+        last["images"] = json!(req.images);
+    }
+    messages.push(last);
 
     // No overall timeout: a large model on a small Mac can take minutes to answer.
     let http = agent(None);
@@ -792,6 +798,7 @@ mod tests {
                 block: "# Space: Gym\n\nThree sessions a week.".into(),
                 memory: "- Knee is sore".into(),
             }),
+            images: vec![],
         };
         let p = system_prompt(&req);
         assert!(
@@ -888,6 +895,7 @@ mod tests {
             allow_edits: false,
             personal_memory: None,
             space: None,
+            images: vec![],
         };
         let events = std::sync::Mutex::new(vec![]);
         let collect = |e: TaskEvent| events.lock().unwrap().push(e);
@@ -964,6 +972,7 @@ mod tests {
             allow_edits: false,
             personal_memory: None,
             space: None,
+            images: vec![],
         };
         let events = std::sync::Mutex::new(vec![]);
         run(req, &AtomicBool::new(false), &|e: TaskEvent| {

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { historyApi, tasksApi, type AgentId, type AgentStatus, type FailKind, type TaskEvent } from "./api";
+import { historyApi, tasksApi, type AgentId, type Attachment, type AgentStatus, type FailKind, type TaskEvent } from "./api";
 import type { Prefs, Target } from "./models";
 
 export type Choice = "auto" | AgentId | "compare";
@@ -22,7 +22,7 @@ export type Run = {
   endedAt: number | null;
 };
 
-export type Turn = { id: string; prompt: string; runs: Run[]; note: string | null };
+export type Turn = { id: string; prompt: string; runs: Run[]; note: string | null; attachments?: Attachment[] };
 
 export type Conversation = {
   id: string;
@@ -99,8 +99,8 @@ function applyEvent(run: Run, e: TaskEvent): Run {
   }
 }
 
-function titleFrom(prompt: string) {
-  const line = prompt.trim().split("\n")[0];
+function titleFrom(prompt: string, attachments: Attachment[]) {
+  const line = prompt.trim().split("\n")[0] || (attachments[0] ? attachments[0].name : "Untitled");
   return line.length > 48 ? `${line.slice(0, 46)}…` : line;
 }
 
@@ -226,6 +226,7 @@ export function useConversations() {
             runId: run.id, agent: target.agent, prompt: turn.prompt, cwd: conv.cwd, allowEdits: conv.allowEdits,
             resume: conv.sessions[key] ?? null, model: target.model, effort: target.effort, spaceId: conv.spaceId,
             history: target.agent === "local" ? historyFor(ref.current.find((c) => c.id === conv.id) ?? conv, turn, target) : null,
+            attachments: turn.attachments?.length ? turn.attachments.map((a) => a.path) : null,
           },
           (e) => {
             if (e.event === "session") {
@@ -259,11 +260,16 @@ export function useConversations() {
       choice: Choice,
       agents: AgentStatus[],
       setup: { cwd: string; allowEdits: boolean; prefs: Prefs; compare: [Target, Target]; spaceId: string | null },
+      attachments: Attachment[] = [],
     ) => {
       let note: string | null = null;
       let targets: Target[];
       const withPrefs = (agent: AgentId): Target => ({ agent, ...setup.prefs[agent] });
-      if (choice === "auto") {
+      const hasVideo = attachments.some((a) => a.kind === "video");
+      if (choice === "auto" && hasVideo && agents.some((a) => a.id === "gemini" && a.installed)) {
+        targets = [withPrefs("gemini")];
+        note = "Auto picked Gemini CLI: it's the one that can watch videos";
+      } else if (choice === "auto") {
         const pick = chooseAuto(prompt, agents);
         targets = [withPrefs(pick.agent)];
         note = `Auto picked ${AGENT_NAMES[pick.agent]}: ${pick.why}`;
@@ -272,7 +278,7 @@ export function useConversations() {
       } else {
         targets = [withPrefs(choice)];
       }
-      const turn: Turn = { id: id(), prompt, runs: [], note };
+      const turn: Turn = { id: id(), prompt, runs: [], note, ...(attachments.length ? { attachments } : {}) };
       const existing = convId ? ref.current.find((c) => c.id === convId) : undefined;
       let conv: Conversation;
       if (existing) {
@@ -280,7 +286,7 @@ export function useConversations() {
         update(existing.id, (c) => ({ ...c, turns: [...c.turns, turn] }));
       } else {
         conv = {
-          id: id(), title: titleFrom(prompt), spaceId: setup.spaceId, createdAt: Date.now(),
+          id: id(), title: titleFrom(prompt, attachments), spaceId: setup.spaceId, createdAt: Date.now(),
           cwd: setup.cwd, allowEdits: setup.allowEdits, turns: [turn], sessions: {},
         };
         setConversations((all) => [conv, ...all]);
