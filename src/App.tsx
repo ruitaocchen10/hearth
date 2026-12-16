@@ -18,7 +18,7 @@ export default function App() {
   /** The space open on the space page, or the one a new task starts in. */
   const [spaceId, setSpaceId] = useState<string | null>(null);
   const [spaceFolder, setSpaceFolder] = useState("");
-  const { conversations, send, retryIn, stop } = useConversations();
+  const { conversations, send, retryIn, stop, setProposal } = useConversations();
 
   useEffect(() => {
     api.agentStatus().then(setAgents).catch(() => setAgents([]));
@@ -49,9 +49,20 @@ export default function App() {
     setPage("task");
   };
 
+  const changeSpace = (s: Space) => setSpaces((all) => all.map((x) => (x.id === s.id ? s : x)));
+
+  const taskProps = {
+    agents: agents ?? [],
+    defaultCwd,
+    catalog,
+    onStop: stop,
+    onSpaceChange: changeSpace,
+  };
+
   const newSpace = async () => {
     const created = await spacesApi.create("Untitled space");
     setSpaces((all) => [...all, created]);
+    setActiveId(null);
     setSpaceId(created.id);
     setPage("space");
   };
@@ -73,6 +84,7 @@ export default function App() {
         spaces={spaces}
         activeSpaceId={spaceId}
         onOpenSpace={(id) => {
+          setActiveId(null);
           setSpaceId(id);
           setPage("space");
         }}
@@ -81,15 +93,13 @@ export default function App() {
       {page === "task" && (
         <TaskPage
           key={active?.id ?? `new-${taskSpaceId ?? ""}`}
+          {...taskProps}
           conversation={active}
-          agents={agents ?? []}
-          defaultCwd={defaultCwd}
-          catalog={catalog}
           space={taskSpace}
           spaceFolder={spaceFolder}
           onSend={(prompt, choice, setup) => setActiveId(send(activeId, prompt, choice, agents ?? [], setup))}
           onRetry={(turnId, target) => active && retryIn(active.id, turnId, target)}
-          onStop={stop}
+          onProposal={(runId, index, status) => active && setProposal(active.id, runId, index, status)}
         />
       )}
       {page === "space" && openSpace && (
@@ -97,14 +107,26 @@ export default function App() {
           key={openSpace.id}
           space={openSpace}
           conversations={conversations}
-          onChange={(s) => setSpaces((all) => all.map((x) => (x.id === s.id ? s : x)))}
+          composer={
+            <TaskPage
+              {...taskProps}
+              key={`${openSpace.id}-${openSpace.defaultAgent ?? "auto"}`}
+              variant="space"
+              conversation={null}
+              space={openSpace}
+              spaceFolder={spaceFolder}
+              onSend={(prompt, choice, setup) => {
+                setActiveId(send(null, prompt, choice, agents ?? [], setup));
+                setPage("task");
+              }}
+              onRetry={() => {}}
+              onProposal={() => {}}
+            />
+          }
+          onChange={changeSpace}
           onDeleted={(id) => {
             setSpaces((all) => all.filter((x) => x.id !== id));
             setSpaceId(null);
-            setPage("task");
-          }}
-          onNewTask={() => {
-            setActiveId(null);
             setPage("task");
           }}
           onOpenTask={openTask}

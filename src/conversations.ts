@@ -12,6 +12,8 @@ export type Run = {
   status: "running" | "done" | "failed";
   text: string;
   tools: string[];
+  /** What the user did with each setup change the agent proposed, by its position. */
+  proposals?: Record<number, "applied" | "discarded">;
   usage: string | null;
   error: { kind: FailKind; message: string } | null;
   costUsd: number | null;
@@ -241,5 +243,11 @@ export function useConversations() {
 
   const stop = useCallback((runId: string) => tasksApi.stop(runId), []);
 
-  return { conversations, send, retryIn, stop };
+  const setProposal = useCallback(
+    (convId: string, runId: string, index: number, status: "applied" | "discarded") =>
+      updateRun(convId, runId, (r) => ({ ...r, proposals: { ...r.proposals, [index]: status } })),
+    [updateRun],
+  );
+
+  return { conversations, send, retryIn, stop, setProposal };
 }

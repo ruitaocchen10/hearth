@@ -244,6 +244,13 @@ pub fn add(name: &str, url: &str) -> Result<Connector, String> {
 }
 
 /// The `hearth-<id>` entries switched on for one agent.
+/// Every connector set up in Hearth, as (id, name).
+pub fn names() -> Vec<(String, String)> {
+    load()
+        .map(|r| r.connectors.into_iter().map(|c| (c.id, c.name)).collect())
+        .unwrap_or_default()
+}
+
 pub fn entries_for(agent: &str) -> Vec<String> {
     load()
         .map(|r| {

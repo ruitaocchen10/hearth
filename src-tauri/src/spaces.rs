@@ -221,20 +221,85 @@ pub fn write_doc(id: &str, doc: Doc, content: &str) -> Result<(), String> {
     write_atomic(&doc_path(id, doc)?, content).map_err(|e| format!("Could not save the file: {e}"))
 }
 
-/// What goes in the marked block: the space's instructions, then how to use its memory.
-pub fn block(space: &Space, instructions: &str) -> String {
+/// What goes in the marked block: the space's instructions, how to use its memory,
+/// and how to propose changes to the space's setup. `available` is every connector
+/// set up in Hearth, as (id, name).
+pub fn block(space: &Space, instructions: &str, available: &[(String, String)]) -> String {
     let memory = match space.memory_mode {
         MemoryMode::Direct => {
             "This space's memory is in MEMORY.md in this folder. Read it before you start. When you learn something worth keeping for later tasks here (a decision, a fact, a preference, what worked or didn't), add it to MEMORY.md as a short bullet. Don't remove or rewrite what's already there unless asked."
         }
         MemoryMode::Suggest => {
-            "This space's memory is in MEMORY.md in this folder. Read it before you start, but don't edit it. If you learn something worth keeping for later tasks here, end your answer with a short \"Memory suggestions\" list; the user decides what to add."
+            "This space's memory is in MEMORY.md in this folder. Read it before you start, but don't edit it. If you learn something worth keeping for later tasks here, propose it with `memoryAdd` (see below); the user decides what to add."
         }
     };
+    let agent = match space.default_agent.as_deref() {
+        None | Some("auto") => "auto",
+        Some(a) => a,
+    };
+    let mode = match space.memory_mode {
+        MemoryMode::Direct => "direct",
+        MemoryMode::Suggest => "suggest",
+    };
+    let name_of = |id: &str| {
+        available
+            .iter()
+            .find(|(i, _)| i == id)
+            .map(|(_, n)| format!("{id} ({n})"))
+            .unwrap_or_else(|| id.to_string())
+    };
+    let allowed = if space.connectors.is_empty() {
+        "none".to_string()
+    } else {
+        space
+            .connectors
+            .iter()
+            .map(|c| name_of(c))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let all = if available.is_empty() {
+        "none".to_string()
+    } else {
+        available
+            .iter()
+            .map(|(i, n)| format!("{i} ({n})"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
     format!(
-        "# Space: {}\n\nYou're working in a Hearth space: a project with its own instructions and memory. This folder holds its files.\n\n## Instructions\n\n{}\n\n## Memory\n\n{memory}",
-        space.name,
-        instructions.trim()
+        r#"# Space: {name}
+
+You're working in a Hearth space: a project with its own instructions and memory. This folder holds its files.
+
+## Instructions
+
+{instructions}
+
+## Memory
+
+{memory}
+
+## This space's setup
+
+- Default agent: {agent}
+- Connectors allowed here: {allowed}
+- Connectors set up in Hearth: {all}
+- Memory: {mode}
+
+Don't edit CLAUDE.md, AGENTS.md or Hearth's settings files to change this. When the user asks to change how this space is set up, or you're proposing memory additions, end your answer with one fenced block in this exact form, including only the keys that change:
+
+```hearth-space
+{{"defaultAgent": "auto" | "claude" | "codex" | "muse",
+ "connectors": ["<every connector id that should be allowed, from the list above>"],
+ "memoryMode": "direct" | "suggest",
+ "instructions": "<the complete new instructions>",
+ "memoryAdd": ["<a short bullet to add to MEMORY.md>"]}}
+```
+
+Hearth shows it to the user as a change they can apply or discard, so say in plain words what you're proposing too. Nothing changes until they apply it."#,
+        name = space.name,
+        instructions = instructions.trim(),
     )
 }
 
@@ -245,7 +310,11 @@ pub fn prepare(id: &str) -> Result<(Space, PathBuf), String> {
     let space = read_space(&d).ok_or("Could not read the space")?;
     let files = d.join("files");
     fs::create_dir_all(&files).map_err(|e| format!("Could not open the space's folder: {e}"))?;
-    let content = block(&space, &read_doc(id, Doc::Instructions)?);
+    let content = block(
+        &space,
+        &read_doc(id, Doc::Instructions)?,
+        &crate::connectors::names(),
+    );
     for name in ["CLAUDE.md", "AGENTS.md"] {
         let path = files.join(name);
         let existing = match fs::read_to_string(&path) {
@@ -415,8 +484,40 @@ mod tests {
             prepare(&s.id).unwrap();
             let claude = fs::read_to_string(files.join("CLAUDE.md")).unwrap();
             assert_eq!(claude.matches(BLOCK_START).count(), 1);
-            assert!(claude.contains("Memory suggestions"));
+            assert!(claude.contains("propose it with `memoryAdd`"));
+            assert!(claude.contains("- Memory: suggest"));
         });
+    }
+
+    #[test]
+    fn block_describes_the_setup_and_how_to_change_it() {
+        let space = Space {
+            id: "launch".into(),
+            name: "Launch".into(),
+            default_agent: Some("codex".into()),
+            connectors: vec!["notion".into()],
+            memory_mode: MemoryMode::Direct,
+            created_at: 0,
+        };
+        let available = vec![
+            ("notion".to_string(), "Notion".to_string()),
+            ("linear".to_string(), "Linear".to_string()),
+        ];
+        let text = block(&space, "Be brief.", &available);
+        assert!(text.contains("- Default agent: codex"));
+        assert!(text.contains("- Connectors allowed here: notion (Notion)"));
+        assert!(text.contains("- Connectors set up in Hearth: notion (Notion), linear (Linear)"));
+        assert!(text.contains("```hearth-space"));
+        let none = block(
+            &Space {
+                connectors: vec![],
+                default_agent: None,
+                ..space
+            },
+            "",
+            &[],
+        );
+        assert!(none.contains("- Default agent: auto") && none.contains("allowed here: none"));
     }
 
     #[test]
