@@ -57,6 +57,7 @@ export type FailKind = "limit" | "auth" | "not_installed" | "stopped" | "failed"
 
 export type TaskEvent =
   | { event: "session"; data: { id: string } }
+  | { event: "model"; data: { id: string } }
   | { event: "text"; data: { delta: string } }
   | { event: "message"; data: { text: string } }
   | { event: "tool"; data: { label: string } }

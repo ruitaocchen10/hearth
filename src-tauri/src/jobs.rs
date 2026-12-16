@@ -389,6 +389,7 @@ impl Live {
                     tools.push(json!(label));
                 }
             }
+            TaskEvent::Model { id } => self.run()["resolvedModel"] = json!(id),
             TaskEvent::Usage { label } => self.run()["usage"] = json!(label),
             TaskEvent::Done { cost_usd } => {
                 let r = self.run();

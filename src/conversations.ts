@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { historyApi, tasksApi, type AgentId, type Attachment, type AgentStatus, type FailKind, type TaskEvent } from "./api";
-import type { Prefs, Target } from "./models";
+import { rememberResolved, type Prefs, type Target } from "./models";
 
 export type Choice = "auto" | AgentId | "compare";
 
@@ -9,6 +9,8 @@ export type Run = {
   id: string;
   agent: AgentId;
   model: string | null;
+  /** The exact model the agent reported running, e.g. claude-sonnet-5-5. */
+  resolvedModel?: string | null;
   effort: string | null;
   status: "running" | "done" | "failed";
   text: string;
@@ -94,6 +96,9 @@ function applyEvent(run: Run, e: TaskEvent): Run {
       return { ...run, status: "done", costUsd: e.data.costUsd, endedAt: Date.now() };
     case "failed":
       return { ...run, status: "failed", error: e.data, endedAt: Date.now() };
+    case "model":
+      rememberResolved(run.agent, run.model, e.data.id);
+      return { ...run, resolvedModel: e.data.id };
     case "session":
       return run;
   }

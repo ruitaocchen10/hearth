@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
@@ -8,11 +8,12 @@ import { connectorsApi, mediaApi, type AgentId, type Attachment, type AgentStatu
 import { AGENT_NAMES, type Choice, type Conversation, type Run } from "../conversations";
 import { Icon } from "../components/Icon";
 import { ATTACH_EXT, AnswerImage, AnswerMedia, AttachmentChip } from "../components/Media";
+import { Select, selectOpen } from "../components/Select";
 
 const isAttachable = (p: string) => ATTACH_EXT.includes(p.split(".").pop()?.toLowerCase() ?? "");
 import { applyProposal, describe as describeChange, extractProposals, type Proposal } from "../proposals";
 import {
-  EFFORT_LABELS, effortsFor, loadCompare, loadPrefs, modelLabel, modelsFor, saveCompare, savePrefs,
+  EFFORT_LABELS, effortsFor, loadCompare, loadPrefs, modelLabel, modelsFor, prettyModel, saveCompare, savePrefs,
   type Prefs, type Target,
 } from "../models";
 
@@ -141,16 +142,21 @@ export function TaskPage({
       return next;
     });
   const endRef = useRef<HTMLDivElement>(null);
+  /** Turns and runs started after this view opened animate in; ones already there don't. */
+  const [openedAt] = useState(() => Date.now() - 1500);
   const pickerRef = useRef<HTMLDivElement>(null);
 
   // The menu stays open while you set the model; a click outside or Escape closes it.
   useEffect(() => {
     if (!menuOpen) return;
+    // A model dropdown's list sits outside the menu; using it mustn't close the menu.
     const onDown = (e: MouseEvent) => {
+      if (selectOpen() || (e.target as Element).closest?.(".select__content")) return;
       if (!pickerRef.current?.contains(e.target as Node)) setMenuOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
+      // A dropdown inside the menu closes first; Radix marks the key handled.
+      if (e.key === "Escape" && !e.defaultPrevented && !selectOpen()) {
         setMenuOpen(false);
         inputRef.current?.focus();
       }
@@ -163,6 +169,17 @@ export function TaskPage({
     };
   }, [menuOpen]);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+
+  // The menu opens toward the side with more room, and scrolls if the window is too short for it.
+  const [menuPlace, setMenuPlace] = useState<{ down: boolean; max: number } | null>(null);
+  useLayoutEffect(() => {
+    if (!menuOpen || !pickerRef.current) return setMenuPlace(null);
+    const r = pickerRef.current.getBoundingClientRect();
+    const above = r.top - 16;
+    const below = window.innerHeight - r.bottom - 16;
+    const down = variant === "space" ? below >= 240 || below > above : above < 360 && below > above;
+    setMenuPlace({ down, max: Math.max(160, down ? below : above) });
+  }, [menuOpen, variant]);
 
   useEffect(() => setCwd(defaultCwd), [defaultCwd]);
 
@@ -223,8 +240,10 @@ export function TaskPage({
     if (typeof dir === "string") setCwd(dir);
   };
 
+  // The model, with its version, says which agent too ("Opus 5.5"), so the agent's
+  // name shows only when the model isn't known; that keeps the button short.
   const describe = (t: Target) =>
-    [AGENT_NAMES[t.agent], modelLabel(catalog, t.agent, t.model), t.effort ? EFFORT_LABELS[t.effort] ?? t.effort : null]
+    [modelLabel(catalog, t.agent, t.model) ?? AGENT_NAMES[t.agent], t.effort ? EFFORT_LABELS[t.effort] ?? t.effort : null]
       .filter(Boolean)
       .join(" · ");
   const label =
@@ -235,7 +254,12 @@ export function TaskPage({
   const composer = (
     <div className="composer-wrap" ref={pickerRef}>
       {menuOpen && (
-        <div className="menu" role="menu" aria-label="Choose an agent">
+        <div
+          className={`menu pop${menuPlace ? (menuPlace.down ? " menu--down" : " menu--up") : ""}`}
+          style={menuPlace ? { maxHeight: menuPlace.max } : undefined}
+          role="menu"
+          aria-label="Choose an agent"
+        >
           {CHOICES.map((c) => (
             <button
               key={c.id}
@@ -318,8 +342,8 @@ export function TaskPage({
             Can edit files
           </label>
           <span className="spacer" />
-          <button className="btn btn--ghost" aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen((o) => !o)}>
-            {label}
+          <button className="btn btn--ghost composer__agent" aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen((o) => !o)} title={label}>
+            <span className="composer__agent-label">{label}</span>
             <Icon name="chevron" size={14} stroke={2} />
           </button>
           <button className="send" aria-label="Send" onClick={submit} disabled={!canSend}>
@@ -344,8 +368,8 @@ export function TaskPage({
     return (
       <main className="page page--center">
         <div className="empty">
-          <h1 className="empty__title">{space ? `What should your agents do in ${space.name}?` : "What should your agents do?"}</h1>
-          {composer}
+          <h1 className="empty__title enter">{space ? `What should your agents do in ${space.name}?` : "What should your agents do?"}</h1>
+          <div className="enter enter--2">{composer}</div>
         </div>
       </main>
     );
@@ -368,7 +392,7 @@ export function TaskPage({
           const used = new Set(turn.runs.map((r) => r.agent));
           return (
             <section key={turn.id} className="turn">
-              <div className="bubble">
+              <div className={`bubble${(turn.runs[0]?.startedAt ?? Infinity) >= openedAt ? " enter" : ""}`}>
                 {turn.attachments?.length ? (
                   <div className="attachments attachments--sent">
                     {turn.attachments.map((a) => <AttachmentChip key={a.path} a={a} />)}
@@ -382,6 +406,7 @@ export function TaskPage({
                   <RunView
                     key={run.id}
                     run={run}
+                    fresh={run.startedAt >= openedAt}
                     cwd={conversation.cwd}
                     compare={turn.runs.length > 1}
                     alternatives={(["claude", "codex", "gemini"] as AgentId[]).filter(
@@ -423,9 +448,11 @@ type SetupHandlers = {
   onDiscard: (index: number) => void;
 };
 
-function RunView({ run, cwd, compare, alternatives, catalog, onRetry, onStop, setup }: {
+function RunView({ run, fresh, cwd, compare, alternatives, catalog, onRetry, onStop, setup }: {
   setup: SetupHandlers | null;
   run: Run;
+  /** Started after the view opened, so it animates in. */
+  fresh: boolean;
   /** The task folder, which relative paths in the answer are from. */
   cwd: string;
   compare: boolean;
@@ -434,18 +461,23 @@ function RunView({ run, cwd, compare, alternatives, catalog, onRetry, onStop, se
   onRetry: (agent: AgentId) => void;
   onStop: () => void;
 }) {
-  const detail = [modelLabel(catalog, run.agent, run.model), run.effort ? EFFORT_LABELS[run.effort] ?? run.effort : null]
+  // The exact model the agent reported beats the alias that was picked ("Sonnet", or none for Default).
+  // Older runs didn't record it, and today's meaning of an alias may not be what ran then.
+  const modelName = run.resolvedModel
+    ? prettyModel(run.resolvedModel)
+    : run.model && (modelsFor(catalog, run.agent).find((m) => m.id === run.model)?.label ?? run.model);
+  const detail = [modelName, run.effort ? EFFORT_LABELS[run.effort] ?? run.effort : null]
     .filter(Boolean)
     .join(" · ");
   // In a space, setup changes the agent proposed become cards instead of raw JSON.
   const { text: shown, proposals } = setup ? extractProposals(run.text) : { text: run.text, proposals: [] as Proposal[] };
   const seconds = run.endedAt ? Math.max(1, Math.round((run.endedAt - run.startedAt) / 1000)) : null;
   return (
-    <article className={compare ? "run run--card" : "run"} aria-busy={run.status === "running"}>
+    <article className={`run${compare ? " run--card" : ""}${fresh ? " enter enter--2" : ""}`} aria-busy={run.status === "running"}>
       <header className="run__head">
         <span className={`avatar avatar--${run.agent}`} aria-hidden="true">{AGENT_NAMES[run.agent][0]}</span>
         <span className="run__name">{AGENT_NAMES[run.agent]}</span>
-        {detail && <span className="muted small">{detail}</span>}
+        {detail && <span className="muted small" title={run.resolvedModel ?? undefined}>{detail}</span>}
         {run.status === "running" && <span className="tag tag--blue">Working…</span>}
         {run.status === "done" && seconds && <span className="muted small">{seconds}s</span>}
         {run.status === "running" && (
@@ -487,7 +519,7 @@ function RunView({ run, cwd, compare, alternatives, catalog, onRetry, onStop, se
           </Markdown>
         </div>
       )}
-      {run.status === "running" && !run.text && <div className="muted">Thinking…</div>}
+      {run.status === "running" && !run.text && <div className="thinking">Thinking…</div>}
       {run.text && <AnswerMedia text={shown} cwd={cwd} finished={run.status !== "running"} />}
 
       {setup &&
@@ -500,7 +532,7 @@ function RunView({ run, cwd, compare, alternatives, catalog, onRetry, onStop, se
       <footer className="run__foot">
         {run.usage && <span className="muted small">{run.usage}</span>}
         {run.status !== "running" && run.text && (
-          <button className="btn btn--small" onClick={() => navigator.clipboard.writeText(shown)}>Copy</button>
+          <CopyButton text={shown} />
         )}
         {run.status !== "running" &&
           alternatives.map((a) => (
@@ -510,6 +542,28 @@ function RunView({ run, cwd, compare, alternatives, catalog, onRetry, onStop, se
           ))}
       </footer>
     </article>
+  );
+}
+
+/** Copy, then a check and "Copied" for a moment. */
+function CopyButton({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const t = setTimeout(() => setCopied(false), 1600);
+    return () => clearTimeout(t);
+  }, [copied]);
+  return (
+    <button
+      className="btn btn--small"
+      onClick={() => navigator.clipboard.writeText(text).then(() => setCopied(true), () => {})}
+    >
+      <span className="swap" data-on={copied}>
+        <span className="swap__a"><Icon name="copy" size={14} /></span>
+        <span className="swap__b"><Icon name="check" size={14} stroke={2.2} /></span>
+      </span>
+      <span aria-live="polite">{copied ? "Copied" : "Copy"}</span>
+    </button>
   );
 }
 
@@ -560,27 +614,24 @@ function ModelRow({ catalog, target, onChange, showAgent, pickAgent }: {
   const known = !target.model || models.some((m) => m.id === target.model);
   const [custom, setCustom] = useState(!known);
   const efforts = effortsFor(catalog, target.agent, target.model);
+  const defaultExact = modelLabel(catalog, target.agent, null);
   const defaultModel =
-    target.agent === "codex" ? "Default (your Codex setting)"
-    : target.agent === "gemini" ? "Default (your Gemini CLI setting)"
-    : target.agent === "local" ? (models[0] ? `Default (${models[0].label})` : "Default (first downloaded model)")
-    : "Default (your Claude setting)";
+    defaultExact && target.agent !== "local" ? `Default (${defaultExact})`
+    : target.agent === "local" ? (models[0] ? `Default (${models[0].label})` : "Default (first downloaded)")
+    : "Default";
   return (
     <div className="model-row">
       {pickAgent ? (
-        <select
-          aria-label="Agent"
+        <Select
+          small
+          ariaLabel="Agent"
           value={target.agent}
-          onChange={(e) => {
+          onChange={(v) => {
             setCustom(false);
-            onChange({ agent: e.target.value as AgentId, model: null, effort: null });
+            onChange({ agent: v as AgentId, model: null, effort: null });
           }}
-        >
-          <option value="claude">Claude Code</option>
-          <option value="codex">Codex</option>
-          <option value="gemini">Gemini CLI</option>
-          <option value="local">Local model</option>
-        </select>
+          options={(["claude", "codex", "gemini", "local"] as AgentId[]).map((a) => ({ value: a, label: AGENT_NAMES[a] }))}
+        />
       ) : showAgent ? (
         <span className="model-row__agent">{AGENT_NAMES[target.agent]}</span>
       ) : null}
@@ -595,36 +646,34 @@ function ModelRow({ catalog, target, onChange, showAgent, pickAgent }: {
           }}
         />
       ) : (
-        <select
-          aria-label={`${AGENT_NAMES[target.agent]} model`}
+        <Select
+          small
+          className="model-row__model"
+          ariaLabel={`${AGENT_NAMES[target.agent]} model`}
           value={target.model ?? ""}
-          onChange={(e) => {
-            if (e.target.value === "__custom") return setCustom(true);
-            const model = e.target.value || null;
+          onChange={(v) => {
+            if (v === "__custom") return setCustom(true);
+            const model = v || null;
             // Keep the effort only if the new model supports it.
             const ok = target.effort && effortsFor(catalog, target.agent, model).includes(target.effort);
             onChange({ ...target, model, effort: ok ? target.effort : null });
           }}
-        >
-          <option value="">{defaultModel}</option>
-          {models.map((m) => (
-            <option key={m.id} value={m.id} title={m.description}>{m.label}</option>
-          ))}
-          <option value="__custom">Other model…</option>
-        </select>
+          options={[
+            { value: "", label: defaultModel },
+            ...models.map((m) => ({ value: m.id, label: modelLabel(catalog, target.agent, m.id) ?? m.label, title: m.description })),
+            { value: "__custom", label: "Other model…" },
+          ]}
+        />
       )}
       {efforts.length > 0 && (
-        <select
+        <Select
+          small
           className="model-row__effort"
-          aria-label={`${AGENT_NAMES[target.agent]} effort`}
+          ariaLabel={`${AGENT_NAMES[target.agent]} effort`}
           value={target.effort ?? ""}
-          onChange={(e) => onChange({ ...target, effort: e.target.value || null })}
-        >
-          <option value="">Default effort</option>
-          {efforts.map((ef) => (
-            <option key={ef} value={ef}>{EFFORT_LABELS[ef] ?? ef}</option>
-          ))}
-        </select>
+          onChange={(v) => onChange({ ...target, effort: v || null })}
+          options={[{ value: "", label: "Default effort" }, ...efforts.map((ef) => ({ value: ef, label: EFFORT_LABELS[ef] ?? ef }))]}
+        />
       )}
     </div>
   );
