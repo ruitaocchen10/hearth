@@ -3,6 +3,7 @@ mod connectors;
 mod memory;
 mod models;
 mod runner;
+mod spaces;
 mod tasks;
 
 use std::collections::HashSet;
@@ -84,12 +85,24 @@ fn run_task(
     resume: Option<String>,
     model: Option<String>,
     effort: Option<String>,
+    space_id: Option<String>,
     on_event: Channel<tasks::TaskEvent>,
 ) -> Result<(), String> {
     // Agents read memory from their own files, so make sure those are current.
     // A memory.md that is still the blank template simply isn't synced.
     let _ = do_sync(&backed_up);
-    let connectors = connectors::entries_for(&agent);
+    // In a space, the task runs in the space's folder, with its instructions
+    // written where the agent reads them, and only the connectors it allows.
+    let (cwd, connectors) = match space_id.as_deref() {
+        Some(id) => {
+            let (space, files) = spaces::prepare(id)?;
+            (
+                files,
+                connectors::entries_for_space(&agent, &space.connectors),
+            )
+        }
+        None => (PathBuf::from(cwd), connectors::entries_for(&agent)),
+    };
     let req = runner::Request {
         connectors,
         model,
@@ -97,7 +110,7 @@ fn run_task(
         run_id,
         agent,
         prompt,
-        cwd: PathBuf::from(cwd),
+        cwd,
         allow_edits,
         resume,
     };
@@ -146,6 +159,54 @@ async fn remove_connector(id: String) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn list_spaces() -> Vec<spaces::Space> {
+    spaces::list()
+}
+
+#[tauri::command]
+fn create_space(name: String) -> Result<spaces::Space, String> {
+    spaces::create(&name)
+}
+
+#[tauri::command]
+fn update_space(space: spaces::Space) -> Result<spaces::Space, String> {
+    spaces::update(space)
+}
+
+#[tauri::command]
+fn delete_space(id: String) -> Result<(), String> {
+    spaces::delete(&id)
+}
+
+#[tauri::command]
+fn read_space_doc(id: String, doc: spaces::Doc) -> Result<String, String> {
+    spaces::read_doc(&id, doc)
+}
+
+#[tauri::command]
+fn save_space_doc(id: String, doc: spaces::Doc, content: String) -> Result<(), String> {
+    spaces::write_doc(&id, doc, &content)
+}
+
+#[tauri::command]
+fn space_folder(id: String) -> Result<String, String> {
+    spaces::files_dir(&id).map(|p| p.display().to_string())
+}
+
+#[tauri::command]
+fn save_conversation(
+    space_id: Option<String>,
+    conversation: serde_json::Value,
+) -> Result<(), String> {
+    spaces::save_conversation(space_id.as_deref(), &conversation)
+}
+
+#[tauri::command]
+fn list_conversations() -> Vec<serde_json::Value> {
+    spaces::list_conversations()
+}
+
+#[tauri::command]
 fn stop_task(runs: tauri::State<runner::Runs>, run_id: String) {
     runs.stop(&run_id);
 }
@@ -171,7 +232,16 @@ pub fn run() {
             add_connector,
             sign_in_connector,
             set_connector_agent,
-            remove_connector
+            remove_connector,
+            list_spaces,
+            create_space,
+            update_space,
+            delete_space,
+            read_space_doc,
+            save_space_doc,
+            space_folder,
+            save_conversation,
+            list_conversations
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

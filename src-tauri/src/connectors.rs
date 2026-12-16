@@ -256,6 +256,15 @@ pub fn entries_for(agent: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// The entries switched on for `agent` that a space also allows.
+pub fn entries_for_space(agent: &str, allowed: &[String]) -> Vec<String> {
+    let allowed: Vec<String> = allowed.iter().map(|id| entry_name(id)).collect();
+    entries_for(agent)
+        .into_iter()
+        .filter(|e| allowed.contains(e))
+        .collect()
+}
+
 fn find(id: &str) -> Result<Connector, String> {
     load()?
         .connectors

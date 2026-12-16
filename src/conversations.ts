@@ -1,5 +1,5 @@
-import { useCallback, useRef, useState } from "react";
-import { tasksApi, type AgentId, type AgentStatus, type FailKind, type TaskEvent } from "./api";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { historyApi, tasksApi, type AgentId, type AgentStatus, type FailKind, type TaskEvent } from "./api";
 import type { Prefs, Target } from "./models";
 
 export type Choice = "auto" | AgentId | "compare";
@@ -24,6 +24,9 @@ export type Turn = { id: string; prompt: string; runs: Run[]; note: string | nul
 export type Conversation = {
   id: string;
   title: string;
+  /** The space the task runs in, or null for a task on its own. */
+  spaceId: string | null;
+  createdAt: number;
   cwd: string;
   allowEdits: boolean;
   turns: Turn[];
@@ -75,10 +78,70 @@ function titleFrom(prompt: string) {
   return line.length > 48 ? `${line.slice(0, 46)}…` : line;
 }
 
+/** A saved task as it comes back from disk. A run that was going when Hearth
+ *  closed can't be picked up again, so it shows as stopped. */
+function restore(raw: unknown): Conversation | null {
+  const c = raw as Partial<Conversation> | null;
+  if (!c || typeof c.id !== "string" || !Array.isArray(c.turns)) return null;
+  return {
+    id: c.id,
+    title: c.title ?? "Untitled",
+    spaceId: c.spaceId ?? null,
+    createdAt: c.createdAt ?? 0,
+    cwd: c.cwd ?? "",
+    allowEdits: c.allowEdits ?? false,
+    sessions: c.sessions ?? {},
+    turns: c.turns.map((t) => ({
+      ...t,
+      runs: t.runs.map((r) =>
+        r.status === "running"
+          ? { ...r, status: "failed" as const, error: { kind: "stopped" as const, message: "Hearth closed while this was running." }, endedAt: r.endedAt ?? r.startedAt }
+          : r,
+      ),
+    })),
+  };
+}
+
+const SAVE_DELAY_MS = 600;
+
 export function useConversations() {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const ref = useRef(conversations);
   ref.current = conversations;
+
+  /** The version of each task last written to disk. */
+  const savedRef = useRef(new Map<string, Conversation>());
+  const timers = useRef(new Map<string, number>());
+
+  // Load saved tasks once. Ones started before loading finished stay on top.
+  useEffect(() => {
+    historyApi
+      .list()
+      .then((saved) => {
+        const restored = saved.map(restore).filter((c): c is Conversation => c !== null);
+        restored.sort((a, b) => b.createdAt - a.createdAt);
+        setConversations((now) => [...now, ...restored.filter((r) => !now.some((c) => c.id === r.id))]);
+        restored.forEach((c) => savedRef.current.set(c.id, c));
+      })
+      .catch(() => {});
+  }, []);
+
+  // Save each task a moment after it last changed; a streaming answer changes it often.
+  useEffect(() => {
+    for (const c of conversations) {
+      if (savedRef.current.get(c.id) === c) continue;
+      window.clearTimeout(timers.current.get(c.id));
+      timers.current.set(
+        c.id,
+        window.setTimeout(() => {
+          const latest = ref.current.find((x) => x.id === c.id);
+          if (!latest) return;
+          savedRef.current.set(latest.id, latest);
+          historyApi.save(latest.spaceId, latest).catch(() => {});
+        }, SAVE_DELAY_MS),
+      );
+    }
+  }, [conversations]);
 
   const update = useCallback((convId: string, fn: (c: Conversation) => Conversation) => {
     setConversations((all) => all.map((c) => (c.id === convId ? fn(c) : c)));
@@ -110,7 +173,7 @@ export function useConversations() {
         .run(
           {
             runId: run.id, agent: target.agent, prompt: turn.prompt, cwd: conv.cwd, allowEdits: conv.allowEdits,
-            resume: conv.sessions[key] ?? null, model: target.model, effort: target.effort,
+            resume: conv.sessions[key] ?? null, model: target.model, effort: target.effort, spaceId: conv.spaceId,
           },
           (e) => {
             if (e.event === "session") {
@@ -143,7 +206,7 @@ export function useConversations() {
       prompt: string,
       choice: Choice,
       agents: AgentStatus[],
-      setup: { cwd: string; allowEdits: boolean; prefs: Prefs; compare: [Target, Target] },
+      setup: { cwd: string; allowEdits: boolean; prefs: Prefs; compare: [Target, Target]; spaceId: string | null },
     ) => {
       let note: string | null = null;
       let targets: Target[];
@@ -164,7 +227,10 @@ export function useConversations() {
         conv = { ...existing, turns: [...existing.turns, turn] };
         update(existing.id, (c) => ({ ...c, turns: [...c.turns, turn] }));
       } else {
-        conv = { id: id(), title: titleFrom(prompt), cwd: setup.cwd, allowEdits: setup.allowEdits, turns: [turn], sessions: {} };
+        conv = {
+          id: id(), title: titleFrom(prompt), spaceId: setup.spaceId, createdAt: Date.now(),
+          cwd: setup.cwd, allowEdits: setup.allowEdits, turns: [turn], sessions: {},
+        };
         setConversations((all) => [conv, ...all]);
       }
       targets.forEach((t) => startRun(conv, turn, t));
