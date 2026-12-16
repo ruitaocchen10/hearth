@@ -47,7 +47,7 @@ pub enum MemoryMode {
 pub struct Space {
     pub id: String,
     pub name: String,
-    /// "auto", "claude", "codex" or "muse". None means Auto.
+    /// "auto", "claude", "codex", "muse" or "local". None means Auto.
     #[serde(default)]
     pub default_agent: Option<String>,
     /// Ids of the connectors this space's tasks may use. None until switched on.
@@ -290,7 +290,7 @@ You're working in a Hearth space: a project with its own instructions and memory
 Don't edit CLAUDE.md, AGENTS.md or Hearth's settings files to change this. When the user asks to change how this space is set up, or you're proposing memory additions, end your answer with one fenced block in this exact form, including only the keys that change:
 
 ```hearth-space
-{{"defaultAgent": "auto" | "claude" | "codex" | "muse",
+{{"defaultAgent": "auto" | "claude" | "codex" | "muse" | "local",
  "connectors": ["<every connector id that should be allowed, from the list above>"],
  "memoryMode": "direct" | "suggest",
  "instructions": "<the complete new instructions>",

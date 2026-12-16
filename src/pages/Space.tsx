@@ -22,6 +22,7 @@ const AGENT_CHOICES: { id: AgentId | "auto"; label: string }[] = [
   { id: "claude", label: AGENT_NAMES.claude },
   { id: "codex", label: AGENT_NAMES.codex },
   { id: "muse", label: AGENT_NAMES.muse },
+  { id: "local", label: AGENT_NAMES.local },
 ];
 
 const PANEL_KEY = "hearth.spacePanel";

@@ -27,7 +27,8 @@ export const api = {
   agentStatus: () => invoke<AgentStatus[]>("agent_status"),
 };
 
-export type AgentId = "claude" | "codex" | "muse";
+/** "local" is a model on this Mac, run through Ollama. */
+export type AgentId = "claude" | "codex" | "muse" | "local";
 
 export type FailKind = "limit" | "auth" | "not_installed" | "stopped" | "failed";
 
@@ -51,6 +52,8 @@ export type RunRequest = {
   effort: string | null;
   /** Runs the task in this space: its folder, instructions and connectors. */
   spaceId: string | null;
+  /** For a local model: the conversation so far, since Ollama keeps no sessions. */
+  history: { role: "user" | "assistant"; content: string }[] | null;
 };
 
 export type Model = {
@@ -61,11 +64,33 @@ export type Model = {
   defaultEffort: string | null;
 };
 
-export type ModelCatalog = { claude: Model[]; codex: Model[] };
+export type ModelCatalog = { claude: Model[]; codex: Model[]; local?: Model[] };
 
 export const modelsApi = {
   list: () => invoke<ModelCatalog>("list_models"),
 };
+
+export type LocalStatus = {
+  running: boolean;
+  host: string;
+  models: { name: string; parameters: string | null; sizeBytes: number }[];
+};
+
+export const localApi = {
+  /** Whether Ollama is running on this Mac, and the models downloaded to it. */
+  status: () => invoke<LocalStatus>("local_models"),
+};
+
+/** Local models in the shape the model menus use. */
+export function localCatalog(status: LocalStatus): Model[] {
+  return status.models.map((m) => ({
+    id: m.name,
+    label: m.name,
+    description: [m.parameters, `${(m.sizeBytes / 1e9).toFixed(1)} GB`].filter(Boolean).join(" · "),
+    efforts: [],
+    defaultEffort: null,
+  }));
+}
 
 export const tasksApi = {
   defaultWorkspace: () => invoke<string>("default_workspace"),

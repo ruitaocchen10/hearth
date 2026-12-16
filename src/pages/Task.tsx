@@ -40,11 +40,27 @@ const CHOICES: { id: Choice; label: string; note: (a: AgentStatus[]) => string }
   { id: "claude", label: "Claude Code", note: (a) => installedNote(a, "claude", "Your Claude subscription") },
   { id: "codex", label: "Codex", note: (a) => installedNote(a, "codex", "Your ChatGPT sign-in") },
   { id: "muse", label: "Muse Code", note: (a) => installedNote(a, "muse", "Your Meta developer account") },
+  {
+    id: "local",
+    label: "Local model",
+    note: (a) => (a.find((x) => x.id === "local")?.installed ? "Ollama on this Mac; nothing leaves it" : "Ollama isn't running"),
+  },
   { id: "compare", label: "Compare", note: () => "Claude Code and Codex side by side" },
 ];
 
 function installedNote(agents: AgentStatus[], id: AgentId, ok: string) {
   return agents.find((a) => a.id === id)?.installed ? ok : "Not installed";
+}
+
+/** A new task starts with the space's agent, or Auto. An open one carries on with the
+ *  agent that last answered, so a reply to a local model doesn't leave this Mac. */
+function initialChoice(conversation: Conversation | null, space: Space | null): Choice {
+  const last = conversation?.turns[conversation.turns.length - 1];
+  if (!last?.runs.length) return space?.defaultAgent ?? "auto";
+  if (last.note?.startsWith("Auto") && last.runs.length === 1) return "auto";
+  const started = last.runs.filter((r) => r.startedAt - last.runs[0].startedAt < 1000);
+  if (started.length > 1) return "compare";
+  return last.runs[last.runs.length - 1].agent;
 }
 
 const homeRelative = (p: string) => p.replace(/^\/Users\/[^/]+/, "~");
@@ -57,7 +73,7 @@ export function TaskPage({
     if (space) connectorsApi.list().then(setConnectors).catch(() => {});
   }, [space?.id]);
   const [prompt, setPrompt] = useState("");
-  const [choice, setChoice] = useState<Choice>(space?.defaultAgent ?? "auto");
+  const [choice, setChoice] = useState<Choice>(() => initialChoice(conversation, space));
   const [menuOpen, setMenuOpen] = useState(false);
   const [cwd, setCwd] = useState(defaultCwd);
   const [allowEdits, setAllowEdits] = useState(false);
@@ -108,6 +124,8 @@ export function TaskPage({
 
   const lastTurn = conversation?.turns[conversation.turns.length - 1];
   const scrollKey = lastTurn ? lastTurn.runs.map((r) => r.text.length + r.tools.length + r.status).join("|") : "";
+  // Braces, not an arrow that returns: newer browsers make scrollIntoView return a promise,
+  // and React treats anything an effect returns as its cleanup.
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: "end" });
   }, [conversation?.turns.length, scrollKey]);
@@ -156,7 +174,7 @@ export function TaskPage({
             </button>
           ))}
           <div className="menu__settings">
-            {(choice === "claude" || choice === "codex") && (
+            {(choice === "claude" || choice === "codex" || choice === "local") && (
               <ModelRow catalog={catalog} target={{ agent: choice, ...prefs[choice] }} onChange={(t) => setPrefs(t.agent, t.model, t.effort)} />
             )}
             {choice === "auto" &&
@@ -168,6 +186,11 @@ export function TaskPage({
                 <ModelRow key={i} catalog={catalog} pickAgent target={t} onChange={(next) => setCompare(i as 0 | 1, next)} />
               ))}
             {choice === "muse" && <div className="menu__note">Muse Code uses its own default model.</div>}
+            {choice === "local" && !modelsFor(catalog, "local").length && (
+              <div className="menu__note">
+                No local models yet. Install Ollama, then run <code>ollama pull qwen3:8b</code> in Terminal.
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -392,6 +415,14 @@ function toolSummary(tools: string[]) {
 function FailureView({ kind, message, agent }: { kind: string; message: string; agent: AgentId }) {
   const name = AGENT_NAMES[agent];
   const plan = agent === "claude" ? "Claude" : agent === "codex" ? "ChatGPT" : "Meta";
+  if (agent === "local" && kind === "not_installed") {
+    return (
+      <div className="failure" role="alert">
+        <strong>Ollama isn't running on this Mac.</strong>
+        <div className="failure__msg">Open the Ollama app, or run <code>ollama serve</code> in Terminal, then try again.</div>
+      </div>
+    );
+  }
   const headline =
     kind === "limit" ? `${name} hit your ${plan} plan's usage limit.`
     : kind === "auth" ? `${name} needs you to sign in.`
@@ -421,7 +452,10 @@ function ModelRow({ catalog, target, onChange, showAgent, pickAgent }: {
   const known = !target.model || models.some((m) => m.id === target.model);
   const [custom, setCustom] = useState(!known);
   const efforts = effortsFor(catalog, target.agent, target.model);
-  const defaultModel = target.agent === "codex" ? "Default (your Codex setting)" : "Default (your Claude setting)";
+  const defaultModel =
+    target.agent === "codex" ? "Default (your Codex setting)"
+    : target.agent === "local" ? (models[0] ? `Default (${models[0].label})` : "Default (first downloaded model)")
+    : "Default (your Claude setting)";
   return (
     <div className="model-row">
       {pickAgent ? (
@@ -435,6 +469,7 @@ function ModelRow({ catalog, target, onChange, showAgent, pickAgent }: {
         >
           <option value="claude">Claude Code</option>
           <option value="codex">Codex</option>
+          <option value="local">Local model</option>
         </select>
       ) : showAgent ? (
         <span className="model-row__agent">{AGENT_NAMES[target.agent]}</span>
@@ -468,16 +503,19 @@ function ModelRow({ catalog, target, onChange, showAgent, pickAgent }: {
           <option value="__custom">Other model…</option>
         </select>
       )}
-      <select
-        aria-label={`${AGENT_NAMES[target.agent]} effort`}
-        value={target.effort ?? ""}
-        onChange={(e) => onChange({ ...target, effort: e.target.value || null })}
-      >
-        <option value="">Default effort</option>
-        {efforts.map((ef) => (
-          <option key={ef} value={ef}>{EFFORT_LABELS[ef] ?? ef}</option>
-        ))}
-      </select>
+      {efforts.length > 0 && (
+        <select
+          className="model-row__effort"
+          aria-label={`${AGENT_NAMES[target.agent]} effort`}
+          value={target.effort ?? ""}
+          onChange={(e) => onChange({ ...target, effort: e.target.value || null })}
+        >
+          <option value="">Default effort</option>
+          {efforts.map((ef) => (
+            <option key={ef} value={ef}>{EFFORT_LABELS[ef] ?? ef}</option>
+          ))}
+        </select>
+      )}
     </div>
   );
 }

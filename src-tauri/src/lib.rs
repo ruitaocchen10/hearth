@@ -1,5 +1,6 @@
 mod agents;
 mod connectors;
+mod local;
 mod memory;
 mod models;
 mod runner;
@@ -58,9 +59,27 @@ fn sync_memory(state: tauri::State<BackedUp>) -> Result<Vec<memory::SyncResult>,
     do_sync(&state)
 }
 
+/// The agent CLIs, plus Ollama when it's running, as "local".
 #[tauri::command]
-fn agent_status() -> Vec<agents::AgentStatus> {
-    agents::detect()
+async fn agent_status() -> Result<Vec<agents::AgentStatus>, String> {
+    blocking(|| {
+        let mut all = agents::detect();
+        let ollama = local::status();
+        all.push(agents::AgentStatus {
+            id: "local".into(),
+            name: "Ollama".into(),
+            command: "ollama".into(),
+            installed: ollama.running,
+            path: Some(ollama.host),
+        });
+        Ok(all)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn local_models() -> Result<local::LocalStatus, String> {
+    blocking(|| Ok(local::status())).await
 }
 
 /// Where tasks run when no folder is picked.
@@ -86,8 +105,40 @@ fn run_task(
     model: Option<String>,
     effort: Option<String>,
     space_id: Option<String>,
+    history: Option<Vec<local::ChatMessage>>,
     on_event: Channel<tasks::TaskEvent>,
 ) -> Result<(), String> {
+    if agent == "local" {
+        let (cwd, space) = match space_id.as_deref() {
+            Some(id) => {
+                let (space, files) = spaces::prepare(id)?;
+                let instructions = spaces::read_doc(id, spaces::Doc::Instructions)?;
+                let memory = spaces::read_doc(id, spaces::Doc::Memory)?;
+                let ctx = local::SpaceContext {
+                    block: spaces::block(&space, &instructions, &connectors::names()),
+                    memory,
+                };
+                (files, Some(ctx))
+            }
+            None => (PathBuf::from(cwd), None),
+        };
+        let personal_memory = memory::read_memory()
+            .ok()
+            .filter(|m| m.trim() != memory::TEMPLATE.trim());
+        let req = local::Request {
+            model,
+            prompt,
+            history: history.unwrap_or_default(),
+            cwd,
+            allow_edits,
+            personal_memory,
+            space,
+        };
+        runs.start_local(run_id, req, move |event| {
+            let _ = on_event.send(event);
+        });
+        return Ok(());
+    }
     // Agents read memory from their own files, so make sure those are current.
     // A memory.md that is still the blank template simply isn't synced.
     let _ = do_sync(&backed_up);
@@ -228,6 +279,7 @@ pub fn run() {
             run_task,
             stop_task,
             list_models,
+            local_models,
             list_connectors,
             add_connector,
             sign_in_connector,
